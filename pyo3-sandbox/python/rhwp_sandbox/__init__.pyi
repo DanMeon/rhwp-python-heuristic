@@ -37,6 +37,9 @@ class Document:
     paragraph_count: int
     """전체 섹션에 걸친 총 문단 수."""
 
+    page_count: int
+    """페이지네이션 후 총 페이지 수."""
+
     def __init__(self, path: str) -> None:
         """HWP / HWPX 파일 경로로부터 문서를 파싱.
 
@@ -57,6 +60,47 @@ class Document:
         """모든 섹션에 걸친 문단 텍스트 리스트.
 
         빈 문단도 포함한 raw 리스트 (len == paragraph_count).
+        """
+        ...
+
+    def render_svg(self, page: int) -> str:
+        """특정 페이지를 SVG 문자열로 렌더링.
+
+        Args:
+            page: 0-based 페이지 번호
+
+        Raises:
+            ValueError: 페이지 번호 범위를 벗어났거나 렌더링 실패
+        """
+        ...
+
+    def render_all_svg(self) -> list[str]:
+        """모든 페이지를 SVG 문자열 리스트로 렌더링 (길이 == page_count)."""
+        ...
+
+    def export_svg(self, output_dir: str, prefix: str | None = None) -> list[str]:
+        """모든 페이지를 SVG 파일로 저장.
+
+        출력 디렉토리는 자동 생성된다. 파일명은 `{prefix}_{NNN}.svg` 형식
+        (단일 페이지 문서는 `{prefix}.svg`). prefix 기본값은 "page".
+
+        Returns:
+            저장된 파일 경로 리스트
+        """
+        ...
+
+    def render_pdf(self) -> bytes:
+        """전체 문서를 PDF 바이트로 렌더링.
+
+        내부적으로 각 페이지를 SVG로 렌더링 후 usvg + pdf-writer로 결합한다.
+        """
+        ...
+
+    def export_pdf(self, output_path: str) -> int:
+        """render_pdf() 결과를 파일로 저장.
+
+        Returns:
+            저장된 PDF 바이트 수
         """
         ...
 

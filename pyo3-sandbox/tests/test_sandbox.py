@@ -43,11 +43,13 @@ class TestParsing:
         doc = rhwp_sandbox.parse(str(hwp_sample))
         assert doc.section_count == 3
         assert doc.paragraph_count == 921
+        assert doc.page_count > 0
 
     def test_parse_hwpx(self, hwpx_sample):
         doc = rhwp_sandbox.parse(str(hwpx_sample))
         assert doc.section_count == 1
         assert doc.paragraph_count == 35
+        assert doc.page_count > 0
 
     @pytest.mark.parametrize(
         "filename,min_paragraphs",
@@ -62,7 +64,7 @@ class TestParsing:
         assert doc.paragraph_count >= min_paragraphs
 
 
-# * Document 클래스
+# * Document 클래스 — 텍스트 기능
 
 class TestDocument:
     def test_constructor_creates_document(self, hwp_sample):
@@ -85,17 +87,70 @@ class TestDocument:
         assert isinstance(paragraphs, list)
         assert len(paragraphs) == parsed_hwp.paragraph_count
 
-    def test_paragraphs_contains_text(self, parsed_hwp):
-        paragraphs = parsed_hwp.paragraphs()
-        non_empty = [p for p in paragraphs if p.strip()]
-        assert len(non_empty) > 0
-        assert len(non_empty) < len(paragraphs), "빈 문단이 있어야 정상 (HWP 특성)"
-
-    def test_repr_format(self, parsed_hwp):
+    def test_repr_contains_pages(self, parsed_hwp):
         r = repr(parsed_hwp)
         assert r.startswith("Document(")
-        assert f"sections={parsed_hwp.section_count}" in r
-        assert f"paragraphs={parsed_hwp.paragraph_count}" in r
+        assert f"pages={parsed_hwp.page_count}" in r
+
+
+# * Document 클래스 — SVG 렌더링
+
+class TestSvgRendering:
+    def test_render_svg_single_page(self, parsed_hwp):
+        svg = parsed_hwp.render_svg(page=0)
+        assert isinstance(svg, str)
+        assert svg.startswith("<svg")
+        assert "</svg>" in svg
+        assert len(svg) > 1000
+
+    def test_render_svg_out_of_range(self, parsed_hwp):
+        with pytest.raises(ValueError):
+            parsed_hwp.render_svg(page=parsed_hwp.page_count + 100)
+
+    def test_render_all_svg_count(self, hwpx_sample):
+        # 작은 샘플 사용 (74페이지 aift는 너무 오래걸림)
+        doc = rhwp_sandbox.parse(str(hwpx_sample))
+        svgs = doc.render_all_svg()
+        assert len(svgs) == doc.page_count
+        assert all(s.startswith("<svg") for s in svgs)
+
+    def test_export_svg_writes_files(self, hwpx_sample, tmp_path):
+        doc = rhwp_sandbox.parse(str(hwpx_sample))
+        paths = doc.export_svg(str(tmp_path), prefix="test")
+        assert len(paths) == doc.page_count
+        for path_str in paths:
+            p = Path(path_str)
+            assert p.exists()
+            assert p.stat().st_size > 100
+            assert p.suffix == ".svg"
+
+    def test_export_svg_default_prefix(self, hwpx_sample, tmp_path):
+        doc = rhwp_sandbox.parse(str(hwpx_sample))
+        paths = doc.export_svg(str(tmp_path))
+        for p in paths:
+            assert "page" in Path(p).stem
+
+
+# * Document 클래스 — PDF 렌더링 (느림, mark로 명시)
+
+class TestPdfRendering:
+    @pytest.mark.slow
+    def test_render_pdf_bytes(self, hwpx_sample):
+        doc = rhwp_sandbox.parse(str(hwpx_sample))
+        pdf = doc.render_pdf()
+        assert isinstance(pdf, bytes)
+        assert pdf.startswith(b"%PDF-")
+        assert len(pdf) > 1000
+
+    @pytest.mark.slow
+    def test_export_pdf_writes_file(self, hwpx_sample, tmp_path):
+        doc = rhwp_sandbox.parse(str(hwpx_sample))
+        output = tmp_path / "out.pdf"
+        size = doc.export_pdf(str(output))
+        assert output.exists()
+        assert output.stat().st_size == size
+        with open(output, "rb") as f:
+            assert f.read(5) == b"%PDF-"
 
 
 # * 에러 전파

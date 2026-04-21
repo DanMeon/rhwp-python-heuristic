@@ -1,5 +1,6 @@
 use pyo3::exceptions::{PyIOError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 #[pyfunction]
 fn version() -> String {
@@ -13,7 +14,7 @@ fn rhwp_version() -> String {
 
 #[pyclass(name = "Document")]
 struct PyDocument {
-    inner: rhwp::model::document::Document,
+    inner: rhwp::document_core::DocumentCore,
 }
 
 #[pymethods]
@@ -21,13 +22,34 @@ impl PyDocument {
     #[new]
     fn new(path: &str) -> PyResult<Self> {
         let bytes = std::fs::read(path).map_err(|e| PyIOError::new_err(e.to_string()))?;
-        let doc = rhwp::parse_document(&bytes)
+        let doc = rhwp::document_core::DocumentCore::from_bytes(&bytes)
             .map_err(|e| PyValueError::new_err(format!("parse failed: {e:?}")))?;
         Ok(PyDocument { inner: doc })
     }
 
+    #[getter]
+    fn section_count(&self) -> usize {
+        self.inner.document().sections.len()
+    }
+
+    #[getter]
+    fn paragraph_count(&self) -> usize {
+        self.inner
+            .document()
+            .sections
+            .iter()
+            .map(|s| s.paragraphs.len())
+            .sum()
+    }
+
+    #[getter]
+    fn page_count(&self) -> u32 {
+        self.inner.page_count()
+    }
+
     fn extract_text(&self) -> String {
         self.inner
+            .document()
             .sections
             .iter()
             .flat_map(|s| s.paragraphs.iter())
@@ -37,18 +59,9 @@ impl PyDocument {
             .join("\n")
     }
 
-    #[getter]
-    fn section_count(&self) -> usize {
-        self.inner.sections.len()
-    }
-
-    #[getter]
-    fn paragraph_count(&self) -> usize {
-        self.inner.sections.iter().map(|s| s.paragraphs.len()).sum()
-    }
-
     fn paragraphs(&self) -> Vec<String> {
         self.inner
+            .document()
             .sections
             .iter()
             .flat_map(|s| s.paragraphs.iter())
@@ -56,12 +69,78 @@ impl PyDocument {
             .collect()
     }
 
+    fn render_svg(&self, page: u32) -> PyResult<String> {
+        self.inner
+            .render_page_svg_native(page)
+            .map_err(|e| PyValueError::new_err(format!("render page {page} failed: {e:?}")))
+    }
+
+    fn render_all_svg(&self) -> PyResult<Vec<String>> {
+        (0..self.inner.page_count())
+            .map(|p| {
+                self.inner
+                    .render_page_svg_native(p)
+                    .map_err(|e| PyValueError::new_err(format!("render page {p} failed: {e:?}")))
+            })
+            .collect()
+    }
+
+    #[pyo3(signature = (output_dir, prefix=None))]
+    fn export_svg(&self, output_dir: &str, prefix: Option<&str>) -> PyResult<Vec<String>> {
+        let out_dir = std::path::Path::new(output_dir);
+        std::fs::create_dir_all(out_dir).map_err(|e| PyIOError::new_err(e.to_string()))?;
+
+        let page_count = self.inner.page_count();
+        let stem = prefix.unwrap_or("page");
+        let mut written = Vec::with_capacity(page_count as usize);
+        for page in 0..page_count {
+            let svg = self.inner.render_page_svg_native(page).map_err(|e| {
+                PyValueError::new_err(format!("render page {page} failed: {e:?}"))
+            })?;
+            let filename = if page_count == 1 {
+                format!("{stem}.svg")
+            } else {
+                format!("{stem}_{:03}.svg", page + 1)
+            };
+            let path = out_dir.join(&filename);
+            std::fs::write(&path, &svg).map_err(|e| PyIOError::new_err(e.to_string()))?;
+            written.push(path.to_string_lossy().into_owned());
+        }
+        Ok(written)
+    }
+
+    fn render_pdf<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self.build_pdf_bytes()?;
+        Ok(PyBytes::new_bound(py, &bytes))
+    }
+
+    fn export_pdf(&self, output_path: &str) -> PyResult<usize> {
+        let bytes = self.build_pdf_bytes()?;
+        std::fs::write(output_path, &bytes).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        Ok(bytes.len())
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "Document(sections={}, paragraphs={})",
+            "Document(sections={}, paragraphs={}, pages={})",
             self.section_count(),
-            self.paragraph_count()
+            self.paragraph_count(),
+            self.page_count()
         )
+    }
+}
+
+impl PyDocument {
+    fn build_pdf_bytes(&self) -> PyResult<Vec<u8>> {
+        let page_count = self.inner.page_count();
+        let mut svgs = Vec::with_capacity(page_count as usize);
+        for page in 0..page_count {
+            svgs.push(self.inner.render_page_svg_native(page).map_err(|e| {
+                PyValueError::new_err(format!("render page {page} failed: {e:?}"))
+            })?);
+        }
+        rhwp::renderer::pdf::svgs_to_pdf(&svgs)
+            .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))
     }
 }
 

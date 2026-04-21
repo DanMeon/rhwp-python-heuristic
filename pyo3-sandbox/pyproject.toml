@@ -19,6 +19,9 @@ include = ["python/rhwp_sandbox/py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: 느린 테스트 (PDF 렌더링 등) — '-m slow'로 선택, '-m \"not slow\"'로 제외",
+]
 
 [tool.pyright]
 venvPath = ".."
