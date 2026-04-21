@@ -1,7 +1,16 @@
 # Rust
 /target/
 /target-local/
+**/target/
 Cargo.lock
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv*/
+*.egg-info/
 
 # WebAssembly
 /pkg/
