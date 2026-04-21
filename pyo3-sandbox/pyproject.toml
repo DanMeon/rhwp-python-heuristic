@@ -14,6 +14,13 @@ classifiers = [
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
+python-source = "python"
+include = ["python/rhwp_sandbox/py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.pyright]
+venvPath = ".."
+venv = ".venv-pyo3"
+include = ["python", "tests"]
