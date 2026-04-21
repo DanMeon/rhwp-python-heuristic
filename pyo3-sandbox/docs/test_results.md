@@ -17,11 +17,9 @@ PyO3 바인딩의 기능 검증 현황. 파싱·텍스트 추출·SVG 렌더링�
 
 ## 2. 테스트 구성
 
-pytest 23건 + pyright 샘플 2건.
+pytest **52건** (core 23 + LangChain 29) + pyright 샘플 2건.
 
-### 2.1 pytest 스위트 구조
-
-[tests/test_sandbox.py](../tests/test_sandbox.py)
+### 2.1 Core — [tests/test_sandbox.py](../tests/test_sandbox.py) (23건)
 
 | 클래스 | 건수 | 대상 |
 |-------|-----|------|
@@ -33,6 +31,18 @@ pytest 23건 + pyright 샘플 2건.
 | `TestErrors` | 3 | 파일 없음 / 잘못된 포맷 / 빈 파일 |
 | `TestPerformance` | 1 | 파싱 시간 상한 10초 |
 
+### 2.2 LangChain 통합 — [tests/test_langchain_loader.py](../tests/test_langchain_loader.py) (29건)
+
+| 클래스 | 건수 | 대상 |
+|-------|-----|------|
+| `TestConstruction` | 5 | 모드 기본값, 유효/무효 mode 값 |
+| `TestSingleMode` | 6 | 반환 타입·개수·page_content·메타데이터 |
+| `TestParagraphMode` | 7 | Document 개수·paragraph_index·원본 일치·오름차순 |
+| `TestHwpxFormat` | 2 | HWPX 포맷 single/paragraph |
+| `TestLazyLoad` | 3 | iterator 프로토콜, load()와 동일성 |
+| `TestErrors` | 2 | 파일 없음 / 잘못된 포맷 |
+| `TestTextSplitterIntegration` | 4 | 청크 분할, 크기, 메타데이터 전파 |
+
 ### 2.2 pyright 검증 샘플
 
 - [tests/type_check_samples.py](../tests/type_check_samples.py) — 정상 사용, 0 errors 기대
@@ -43,36 +53,19 @@ pytest 23건 + pyright 샘플 2건.
 ### 3.1 pytest
 
 ```
-============================== 23 passed in 3.11s ==============================
+============================== 52 passed in 8.23s ==============================
 ```
 
-개별 결과:
+파일별 요약:
 
 ```
-tests/test_sandbox.py::TestVersions::test_sandbox_version PASSED
-tests/test_sandbox.py::TestVersions::test_rhwp_version_semver PASSED
-tests/test_sandbox.py::TestParsing::test_parse_hwp5 PASSED
-tests/test_sandbox.py::TestParsing::test_parse_hwpx PASSED
-tests/test_sandbox.py::TestParsing::test_parse_samples[aift.hwp-100] PASSED
-tests/test_sandbox.py::TestParsing::test_parse_samples[table-vpos-01.hwpx-10] PASSED
-tests/test_sandbox.py::TestParsing::test_parse_samples[tac-img-02.hwpx-100] PASSED
-tests/test_sandbox.py::TestDocument::test_constructor_creates_document PASSED
-tests/test_sandbox.py::TestDocument::test_parse_is_alias_of_constructor PASSED
-tests/test_sandbox.py::TestDocument::test_extract_text_korean PASSED
-tests/test_sandbox.py::TestDocument::test_paragraphs_matches_count PASSED
-tests/test_sandbox.py::TestDocument::test_repr_contains_pages PASSED
-tests/test_sandbox.py::TestSvgRendering::test_render_svg_single_page PASSED
-tests/test_sandbox.py::TestSvgRendering::test_render_svg_out_of_range PASSED
-tests/test_sandbox.py::TestSvgRendering::test_render_all_svg_count PASSED
-tests/test_sandbox.py::TestSvgRendering::test_export_svg_writes_files PASSED
-tests/test_sandbox.py::TestSvgRendering::test_export_svg_default_prefix PASSED
-tests/test_sandbox.py::TestPdfRendering::test_render_pdf_bytes PASSED
-tests/test_sandbox.py::TestPdfRendering::test_export_pdf_writes_file PASSED
-tests/test_sandbox.py::TestErrors::test_file_not_found_raises_oserror PASSED
-tests/test_sandbox.py::TestErrors::test_invalid_format_raises_valueerror PASSED
-tests/test_sandbox.py::TestErrors::test_empty_file_raises_valueerror PASSED
-tests/test_sandbox.py::TestPerformance::test_parse_reasonable_time PASSED
+tests/test_langchain_loader.py .............................  [29 passed]
+tests/test_sandbox.py          .......................        [23 passed]
+
+52 passed in 8.23s
 ```
+
+개별 테스트 이름은 `pytest -v` 실행 시 확인 가능.
 
 ### 3.2 pyright
 
