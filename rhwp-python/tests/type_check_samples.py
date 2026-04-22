@@ -26,3 +26,18 @@ def direct_constructor() -> None:
     doc = rhwp.Document("a.hwp")
     text: str = doc.extract_text()
     print(text)
+
+
+def rendering_usage() -> None:
+    # ^ Stage 3: SVG/PDF 렌더링 타입 검증
+    doc = rhwp.parse("a.hwp")
+
+    svg: str = doc.render_svg(0)
+    svgs: list[str] = doc.render_all_svg()
+    written: list[str] = doc.export_svg("/tmp/out", prefix="page")
+    written_default: list[str] = doc.export_svg("/tmp/out")
+
+    pdf: bytes = doc.render_pdf()
+    size: int = doc.export_pdf("/tmp/out.pdf")
+
+    print(len(svg), len(svgs), len(written), len(written_default), len(pdf), size)

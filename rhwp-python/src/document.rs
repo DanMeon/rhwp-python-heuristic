@@ -1,8 +1,10 @@
+use pyo3::exceptions::{PyIOError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 use crate::errors::{parse_error_to_py, ParseError};
 
-// ^ unsendable: DocumentCore 내부 RefCell 필드로 인해 !Sync — 다른 스레드 접근 시 패닉 방어
+// ^ unsendable: DocumentCore 내부 RefCell 필드로 !Sync — 다른 스레드 접근 시 런타임 패닉 방어
 #[pyclass(name = "Document", module = "rhwp", unsendable)]
 pub struct PyDocument {
     pub(crate) inner: rhwp::document_core::DocumentCore,
@@ -18,7 +20,7 @@ fn load_document(path: String) -> Result<rhwp::document_core::DocumentCore, Pars
 impl PyDocument {
     #[new]
     fn new(path: &str) -> PyResult<Self> {
-        // ^ Stage 2: GIL 은 Stage 4에서 해제 적용
+        // ^ Stage 3: GIL 해제는 Stage 4 에서 py.detach 로 적용
         let path_owned = path.to_owned();
         let doc = load_document(path_owned).map_err(parse_error_to_py)?;
         Ok(PyDocument { inner: doc })
@@ -66,6 +68,57 @@ impl PyDocument {
             .collect()
     }
 
+    fn render_svg(&self, page: u32) -> PyResult<String> {
+        self.inner
+            .render_page_svg_native(page)
+            .map_err(|e| PyValueError::new_err(format!("render page {page} failed: {e:?}")))
+    }
+
+    fn render_all_svg(&self) -> PyResult<Vec<String>> {
+        self.render_all_svg_internal()
+    }
+
+    #[pyo3(signature = (output_dir, prefix=None))]
+    fn export_svg(&self, output_dir: &str, prefix: Option<&str>) -> PyResult<Vec<String>> {
+        let out_dir = std::path::Path::new(output_dir);
+        std::fs::create_dir_all(out_dir).map_err(|e| PyIOError::new_err(e.to_string()))?;
+
+        let page_count = self.inner.page_count();
+        let stem = prefix.unwrap_or("page");
+        let mut written = Vec::with_capacity(page_count as usize);
+        for page in 0..page_count {
+            let svg = self
+                .inner
+                .render_page_svg_native(page)
+                .map_err(|e| PyValueError::new_err(format!("render page {page} failed: {e:?}")))?;
+            let filename = if page_count == 1 {
+                format!("{stem}.svg")
+            } else {
+                format!("{stem}_{:03}.svg", page + 1)
+            };
+            let path = out_dir.join(&filename);
+            std::fs::write(&path, &svg).map_err(|e| PyIOError::new_err(e.to_string()))?;
+            written.push(path.to_string_lossy().into_owned());
+        }
+        Ok(written)
+    }
+
+    fn render_pdf<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        // ^ PyBytes::new (PyO3 0.23+) — infallible, ? 없음. `list[int]` 노출 방지
+        let svgs = self.render_all_svg_internal()?;
+        let bytes = rhwp::renderer::pdf::svgs_to_pdf(&svgs)
+            .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+
+    fn export_pdf(&self, output_path: &str) -> PyResult<usize> {
+        let svgs = self.render_all_svg_internal()?;
+        let bytes = rhwp::renderer::pdf::svgs_to_pdf(&svgs)
+            .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
+        std::fs::write(output_path, &bytes).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        Ok(bytes.len())
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "Document(sections={}, paragraphs={}, pages={})",
@@ -73,6 +126,20 @@ impl PyDocument {
             self.paragraph_count(),
             self.page_count()
         )
+    }
+}
+
+// * Python 에 노출되지 않는 내부 헬퍼
+impl PyDocument {
+    fn render_all_svg_internal(&self) -> PyResult<Vec<String>> {
+        let page_count = self.inner.page_count();
+        (0..page_count)
+            .map(|p| {
+                self.inner
+                    .render_page_svg_native(p)
+                    .map_err(|e| PyValueError::new_err(format!("render page {p} failed: {e:?}")))
+            })
+            .collect()
     }
 }
 

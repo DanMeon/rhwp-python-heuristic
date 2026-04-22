@@ -25,7 +25,9 @@ def parse(path: str) -> Document:
         파싱된 Document.
 
     Raises:
-        OSError: 파일을 열 수 없을 때.
+        FileNotFoundError: 파일이 존재하지 않을 때.
+        PermissionError: 파일 접근 권한이 없을 때.
+        OSError: 그 외 I/O 오류.
         ValueError: 파일 포맷이 유효하지 않을 때.
     """
     ...
@@ -49,7 +51,9 @@ class Document:
         """HWP/HWPX 파일 경로로부터 파싱.
 
         Raises:
-            OSError: 파일을 열 수 없을 때.
+            FileNotFoundError: 파일이 존재하지 않을 때.
+            PermissionError: 파일 접근 권한이 없을 때.
+            OSError: 그 외 I/O 오류.
             ValueError: 파일 포맷이 유효하지 않을 때.
         """
         ...
@@ -60,6 +64,62 @@ class Document:
 
     def paragraphs(self) -> list[str]:
         """모든 문단의 텍스트 리스트 (빈 문단 포함, len == paragraph_count)."""
+        ...
+
+    def render_svg(self, page: int) -> str:
+        """특정 페이지를 SVG 문자열로 렌더링.
+
+        Args:
+            page: 0-based 페이지 인덱스.
+
+        Raises:
+            ValueError: 페이지 인덱스가 범위를 벗어났거나 렌더링 실패 시.
+        """
+        ...
+
+    def render_all_svg(self) -> list[str]:
+        """모든 페이지를 SVG 문자열 리스트로 렌더링 (len == page_count).
+
+        Raises:
+            ValueError: 렌더링 실패.
+        """
+        ...
+
+    def export_svg(self, output_dir: str, prefix: str | None = None) -> list[str]:
+        """모든 페이지를 SVG 파일로 저장.
+
+        Args:
+            output_dir: 출력 디렉토리 (자동 생성).
+            prefix: 파일명 접두사 (기본 "page"). 다중 페이지 시 `{prefix}_{NNN}.svg`,
+                단일 페이지 시 `{prefix}.svg`.
+
+        Returns:
+            생성된 파일 경로 리스트.
+
+        Raises:
+            OSError: 디렉토리 생성 또는 파일 쓰기 실패.
+            ValueError: 렌더링 실패.
+        """
+        ...
+
+    def render_pdf(self) -> bytes:
+        """전체 문서를 PDF 바이트로 렌더링 (usvg + pdf-writer 경로).
+
+        Raises:
+            ValueError: SVG 렌더링 또는 PDF 변환 실패.
+        """
+        ...
+
+    def export_pdf(self, output_path: str) -> int:
+        """문서를 PDF 파일로 저장.
+
+        Returns:
+            저장된 바이트 수.
+
+        Raises:
+            OSError: 파일 쓰기 실패.
+            ValueError: 렌더링 실패.
+        """
         ...
 
     def __repr__(self) -> str: ...
