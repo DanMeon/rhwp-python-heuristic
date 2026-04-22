@@ -5,6 +5,17 @@ edition = "2021"
 description = "HWP file viewer and editor written in Rust, targeting WebAssembly"
 license = "MIT"
 repository = "https://github.com/pureink-studio/rhwp"
+# ^ sdist / `cargo package` 범위 제한 — cargo build / WASM 빌드 / 기존 소비자에
+#   아무 영향 없는 메타데이터. `rhwp-python` 바인딩 sdist 가 상위 루트의
+#   assets / rhwp-vscode / .github 등을 vendoring 하지 않도록 차단
+include = [
+    "src/**/*",
+    "Cargo.toml",
+    "LICENSE",
+    "README.md",
+    # ^ src/document_core/commands/document.rs 의 `include_bytes!` 로 빌드 타임 임베딩
+    "saved/blank2010.hwp",
+]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

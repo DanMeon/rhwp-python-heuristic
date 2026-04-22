@@ -11,11 +11,14 @@ readme = "README.md"
 publish = false
 
 # * sdist 포함 파일 제어 (pydantic-core 패턴)
-#   주의: 반드시 [package] 내부에 둘 것. [workspace] 이후에 두면 workspace.include 로 잘못 파싱됨
+#   주의:
+#     - 반드시 [package] 내부에 둘 것. [workspace] 이후에 두면 workspace.include 로 잘못 파싱됨
+#     - LICENSE 는 의도적으로 제외 — 상위 `rhwp` crate (path dep) 가 sdist 에 자체 LICENSE 를
+#       자동 포함하므로 여기서 또 넣으면 경로 충돌. wheel 측 LICENSE 는
+#       pyproject.toml 의 `license-files` 가 담당
 include = [
     "/pyproject.toml",
     "/README.md",
-    "/LICENSE",
     "/src",
     "/python/rhwp",
     "/tests",
