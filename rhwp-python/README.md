@@ -20,16 +20,52 @@ pip install maturin
 maturin develop
 ```
 
-## Usage (Stage 1 scope)
+## Usage
 
 ```python
 import rhwp
 
 print(rhwp.version())              # 0.1.0 — this Python package
 print(rhwp.rhwp_core_version())    # Rust core version (e.g. 0.7.3)
+
+# Parse HWP / HWPX
+doc = rhwp.parse("report.hwp")
+print(doc.section_count, doc.paragraph_count, doc.page_count)
+print(doc.extract_text()[:500])
+paragraphs: list[str] = doc.paragraphs()
+
+# SVG / PDF rendering
+svg_page0: str = doc.render_svg(page=0)
+all_svgs: list[str] = doc.render_all_svg()
+doc.export_svg("output/", prefix="page")        # writes page_001.svg, page_002.svg, ...
+pdf_bytes: bytes = doc.render_pdf()
+doc.export_pdf("output.pdf")
 ```
 
-Parsing / rendering / LangChain integration APIs land in subsequent stages.
+## LangChain integration
+
+Optional extras installs `langchain-core` only:
+
+```bash
+pip install rhwp[langchain]
+```
+
+```python
+from rhwp.integrations.langchain import HwpLoader
+
+# Whole document as one Document (default)
+docs = HwpLoader("report.hwp").load()
+
+# One Document per paragraph (for RAG chunking)
+docs = HwpLoader("report.hwp", mode="paragraph").load()
+
+# Plugs into standard LangChain pipelines
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+chunks = RecursiveCharacterTextSplitter(chunk_size=500).split_documents(docs)
+```
+
+Metadata preserved on every Document: `source`, `section_count`, `paragraph_count`,
+`page_count`, `rhwp_version`, plus `paragraph_index` in paragraph mode.
 
 ## License
 

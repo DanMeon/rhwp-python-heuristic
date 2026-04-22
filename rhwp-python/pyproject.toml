@@ -39,12 +39,17 @@ Homepage = "https://github.com/edwardkim/rhwp"
 Repository = "https://github.com/edwardkim/rhwp"
 Issues = "https://github.com/edwardkim/rhwp/issues"
 
+[project.optional-dependencies]
+langchain = ["langchain-core>=0.2"]
+
 [dependency-groups]
 dev = ["maturin>=1.7"]
 testing = [
     {include-group = "dev"},
     "pytest>=8",
     "pytest-cov",
+    "langchain-core>=0.2",
+    "langchain-text-splitters>=0.2",
 ]
 linting = [
     {include-group = "dev"},
@@ -64,7 +69,7 @@ bindings = "pyo3"
 features = ["pyo3/extension-module"]
 include = [
     { path = "python/rhwp/py.typed", format = "wheel" },
-    { path = "python/rhwp/*.pyi", format = "wheel" },
+    { path = "python/rhwp/**/*.pyi", format = "wheel" },
 ]
 
 [tool.pytest.ini_options]
@@ -73,6 +78,7 @@ minversion = "8.0"
 addopts = ["-ra", "--strict-markers"]
 markers = [
     "slow: 느린 테스트 (PDF 렌더링 등)",
+    "langchain: LangChain 통합 테스트 (rhwp[langchain] extras 필요)",
 ]
 
 [tool.pyright]
