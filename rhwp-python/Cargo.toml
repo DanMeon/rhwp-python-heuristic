@@ -2,7 +2,8 @@
 name = "rhwp-python"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+# ^ rust-version 미명시 — 루트 프로젝트 정책(stable Rust, MSRV unclaimed) 준수.
+#   PyO3 0.28 이 Rust 1.83+ 요구하지만, 이는 README 에 문서로 안내
 license = "MIT"
 description = "Python bindings for rhwp — HWP/HWPX parser and renderer"
 repository = "https://github.com/edwardkim/rhwp"
@@ -32,7 +33,7 @@ name = "_rhwp"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pyo3 = { version = "0.22", features = ["extension-module", "abi3-py39"] }
+pyo3 = { version = "0.28", features = ["extension-module", "abi3-py39"] }
 rhwp = { path = ".." }
 
 [profile.release]

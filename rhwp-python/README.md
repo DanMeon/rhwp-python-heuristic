@@ -6,8 +6,9 @@ Python bindings for [rhwp](https://github.com/edwardkim/rhwp), a Rust-based pars
 
 ## Requirements
 
-- Rust 1.75+
+- **Rust 1.83+** (PyO3 0.28 MSRV). The root `rhwp` crate follows upstream stable; CI builds with `dtolnay/rust-toolchain@stable`
 - Python 3.9+ (abi3-py39 wheel covers all later 3.x versions)
+- `maturin >= 1.13` (required by PyO3 0.28)
 
 ## Development install
 
