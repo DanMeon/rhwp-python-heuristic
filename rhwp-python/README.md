@@ -2,8 +2,7 @@
 
 Python bindings for [rhwp](https://github.com/edwardkim/rhwp), a Rust-based parser and renderer for HWP/HWPX documents (Korean word processor format, 한컴오피스).
 
-> **Status**: Phase 1 complete. First TestPyPI upload pending maintainer approval.
-> Production PyPI release gated on subsequent phases.
+> **Status**: Phase 1 complete — source-install only. PyPI distribution is out of scope for this phase.
 
 ## Why rhwp
 
@@ -22,16 +21,7 @@ Python bindings for [rhwp](https://github.com/edwardkim/rhwp), a Rust-based pars
 
 ## Installation
 
-### From TestPyPI (during Phase 1)
-
-```bash
-pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ rhwp
-
-# with LangChain integration
-pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "rhwp[langchain]"
-```
-
-### From source (development)
+Phase 1 does not publish to PyPI. Install from source.
 
 Requires Rust 1.83+ (PyO3 0.28 MSRV) and `maturin >= 1.13`:
 

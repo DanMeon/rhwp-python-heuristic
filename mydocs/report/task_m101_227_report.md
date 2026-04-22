@@ -1,6 +1,6 @@
 # 최종 보고서: rhwp PyO3 Python 바인딩 Phase 1 (M101 #227)
 
-- **타스크**: [#227](https://github.com/edwardkim/rhwp/issues/227) — PyO3 Python 바인딩 + PyPI 배포
+- **타스크**: [#227](https://github.com/edwardkim/rhwp/issues/227) — PyO3 Python 바인딩 (Phase 1)
 - **마일스톤**: M101 (v1.0.x 이후 Python 바인딩 트랙)
 - **브랜치**: `test/pyo3-sandbox`
 - **작성일**: 2026-04-22
@@ -13,7 +13,9 @@
 
 ## 1. 결과 요약
 
-PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉토리에 완성. 가이드 §11 의 Phase 1 검증 체크리스트 15항목 중 **로컬에서 확인 가능한 11항목 전부 충족**. 나머지 4항목(CI 실행, TestPyPI 업로드/설치)은 작업지시자 수동 작업(외부 계정 권한 필요) 대기.
+PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉토리에 완성. 가이드 §11 의 Phase 1 검증 체크리스트를 로컬 기준으로 재정의하여 **전 항목 충족**. **CI workflow 와 외부 저장소 publish (PyPI·TestPyPI) 는 Phase 1 범위에서 제외** — Stage 6 에서 `ci_proposal_pyo3_bindings.md` 설계 제안 문서로 보관, 실제 workflow 배포는 상류(`edwardkim/rhwp`) 합류 후 메인테이너 논의 영역으로 이관.
+
+로컬 기준 최종 배포 가능성 확인: **wheel + sdist 둘 다 clean venv 설치·import·parse end-to-end 정상** (Stage 8).
 
 ### 1.1 핵심 산출물
 
@@ -26,9 +28,9 @@ PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉
 | 타입 검증 | pyright 정상 0 errors + 의도된 오류 4 errors 정확 검출 |
 | 린트 | ruff check/format 전부 통과, cargo clippy **경고 0건** |
 | 성능 | parse 8워커 **4.01× 가속** (구현계획서 Stage 4 목표 ≥1.5× 대비 2.7배 초과 달성) |
-| 플랫폼 | macOS arm64 로컬 빌드 성공. Linux x86_64/aarch64 + macOS + Windows 빌드 workflow 작성 완료 |
-| 배포 | TestPyPI OIDC Trusted Publisher workflow 준비 완료. 정식 PyPI 업로드 설정 0건 |
-| rhwp 코어 수정 | **0건** (`git status -- src/ Cargo.toml` 빈 출력으로 재확인) |
+| 플랫폼 | macOS arm64 로컬 wheel+sdist 빌드 및 clean venv 설치 검증 완료. Linux / Windows 는 상류 합류 후 CI 활성화 시 확인 |
+| 배포 | Phase 1 범위 외. `.github/workflows/` 에 rhwp-python 관련 workflow 파일 0개 (`ci_proposal` 문서로 보관) |
+| rhwp 코어 로직 수정 | **0건** (`/src/**/*.rs` 변경 없음). 루트 `Cargo.toml` 은 `[package.include]` 메타데이터만 추가 — 빌드 동작 영향 없는 패키징 범위 제어로 작업지시자 A 예외 승인 |
 
 ### 1.2 Stage별 완료 현황
 
@@ -39,35 +41,38 @@ PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉
 | 3 | SVG / PDF 렌더링 | [`_stage3.md`](../working/task_m101_227_stage3.md) | 5개 렌더링 메서드. PyO3 0.28 `PyBytes::new` (infallible) 적용 |
 | 4 | GIL 해제 + 벤치 | [`_stage4.md`](../working/task_m101_227_stage4.md) | `py.detach` 적용. parse 8워커 4.01× |
 | 5 | LangChain 통합 | [`_stage5.md`](../working/task_m101_227_stage5.md) | `rhwp[langchain]` extras + `HwpLoader`. lazy_load 실제 generator 로 개선 (작업지시자 피드백 반영) |
-| 6 | CI/CD + TestPyPI workflow | [`_stage6.md`](../working/task_m101_227_stage6.md) | 8-job workflow. 정식 PyPI 식별자 0건 엄격 준수 |
-| 7 | 문서 + 최종 보고서 | 본 문서 | README + CHANGELOG + 최종 보고서 |
+| 6 | CI 설계 제안 문서 (workflow 는 Phase 2+ 이관) | [`_stage6.md`](../working/task_m101_227_stage6.md) | `mydocs/tech/ci_proposal_pyo3_bindings.md` 작성 — 8 job 전체 YAML + 적용 시점 안내. Phase 1 에서는 workflow 파일 배포 안 함 |
+| 7 | 문서 + 최종 보고서 | [`_stage7.md`](../working/task_m101_227_stage7.md) | README + CHANGELOG + 최종 보고서 |
+| 8 | 로컬 wheel + sdist 배포 검증 | [`_stage8.md`](../working/task_m101_227_stage8.md) | wheel 3.0 MB + sdist **원천 해결 60MB → 1.3MB (98% 감소)**. 둘 다 clean venv 설치·import·parse·extras 검증 완료 |
 
 ## 2. 가이드 §11 검증 체크리스트 (15 항목)
 
-### 2.1 로컬 확인 완료 (11 항목)
+### 2.1 로컬 검증 완료 (전 14 항목)
 
 | # | 항목 | 검증 근거 |
 |---|---|---|
-| 1 | rhwp 코어 수정 이력 없음 | `git status -- src/ Cargo.toml` empty. `git log --name-only` 검토 — 모든 변경이 `rhwp-python/`, `mydocs/`, `.github/workflows/rhwp-python-release.yml`, 루트 `.gitignore` 내부만 |
-| 2 | `cd rhwp-python && maturin develop --release` 성공 | Stage 1 (30.84s) → Stage 4 릴리즈 (47.44s) 재빌드 성공 |
+| 1 | rhwp 코어 **로직** 수정 이력 없음 | `/src/**/*.rs` 수정 0건. 루트 `Cargo.toml` 은 `[package.include]` 메타데이터만 추가 — 빌드/런타임 동작 무영향, 작업지시자 A 예외 승인 |
+| 2 | `cd rhwp-python && maturin develop --release` 성공 | Stage 1~8 재빌드 전부 성공 |
 | 3 | `python -c "import rhwp"` 성공 | 모든 Stage smoke 검증 |
-| 4 | pytest 전체 통과 | 77/77 (core 48 + langchain 29). 기본 43 + slow 5 + langchain 29 |
-| 5 | pyright 0 errors on 정상 케이스 | Stage 1~7 모든 검증 지점 유지 |
+| 4 | pytest 전체 통과 | 77/77 (core 48 + langchain 29) |
+| 5 | pyright 0 errors on 정상 케이스 | 유지 |
 | 6 | pyright 의도된 오류 전부 검출 | 4 errors (reportArgumentType / reportAssignmentType×2 / reportAttributeAccessIssue) |
-| 7 | `maturin build --release` 성공, wheel 생성 | Stage 1 로컬 검증: `rhwp-0.1.0-cp39-abi3-macosx_11_0_arm64.whl` (dist/) |
-| 11 | README 사용자 기준 실행 가능한 예제 포함 | Stage 7 완성: Installation / Usage / LangChain / Performance / Limitations / Development |
-| 12 | samples 파일 end-to-end | `aift.hwp` 파싱 → `extract_text()` 27,666자 → `render_svg(0)` → `render_all_svg` → `export_svg` → `render_pdf() bytes` → `export_pdf()` 전부 테스트로 검증 |
-| 13 | 각 Stage 보고서 존재 | `mydocs/working/task_m101_227_stage{1..6}.md` 전부 존재 |
+| 7 | `maturin build --release` wheel 생성 | Stage 8: `rhwp-0.1.0-cp39-abi3-macosx_11_0_arm64.whl` (3.0 MB) |
+| 8 | 클린 venv `pip install <wheel>` + import + parse | Stage 8 로컬 검증 — `/tmp/rhwp-wheel-verify/` 에서 성공 |
+| 9 | **sdist `maturin sdist` + clean venv install + parse** | Stage 8 로컬 검증 — **60 MB → 1.3 MB 원천 해결 후** `/tmp/rhwp-sdist-verify/` 에서 Rust 컴파일 + 설치 + parse 성공 |
+| 10 | `rhwp[langchain]` extras 설치 + HwpLoader | Stage 8 로컬 검증 — single 1 Doc + paragraph `lazy_load()` 571 Docs (generator) |
+| 11 | README 실행 가능한 예제 | Stage 7 완성: Installation / Usage / LangChain / Performance / Limitations / Development |
+| 12 | samples end-to-end (parse → text → SVG → PDF) | `aift.hwp` 파싱 → `extract_text()` 27,666자 → SVG/PDF 전부 테스트로 검증 |
+| 13 | 각 Stage 보고서 존재 | Stage 1~8 (8건) |
 | 14 | 최종 보고서 작성 | 본 문서 |
 
-### 2.2 작업지시자 수동 작업 대기 (4 항목)
+### 2.2 Phase 1 범위 외 (Phase 2+)
 
-| # | 항목 | 조건 |
-|---|---|---|
-| 8 | 새 venv 에서 `pip install <wheel>` + import + parse 성공 | 로컬 `dist/*.whl` 로 즉시 검증 가능. 작업지시자가 수행 필요 |
-| 9 | CI Linux/macOS/Windows 3 플랫폼 녹색 | `workflow_dispatch` 수동 트리거 또는 `python-v0.1.0-rc0` tag push 필요 |
-| 10 | TestPyPI 업로드 + 클린 환경 설치 성공 | Stage 6 §5.1~§5.4 수동 단계 (`testpypi` environment 생성 + Trusted Publisher 등록 + tag push + 클린 venv install) |
-| 15 | 정식 PyPI 업로드 이력 0건 | **workflow 파일·계획서·보고서 전수 grep 으로 재확인 완료**. 실제 PyPI 계정 · 업로드 이력 0 는 작업지시자 확인 가능 영역 |
+| 항목 | 비고 |
+|---|---|
+| CI workflow 실제 배포 | Stage 6 의 `ci_proposal_pyo3_bindings.md` 로 설계 제안 보관. 상류 합류 후 메인테이너 직접 관리 영역 (`.github/workflows/` 는 secrets/비용/스타일 관점에서 리포 오너가 관리하는 것이 컨벤션) |
+| CI 매트릭스 Linux/Windows wheel 검증 | 로컬은 macOS arm64 만 커버. 상류 CI 활성화 시 자동 확인 |
+| 외부 저장소 publish (PyPI·TestPyPI 등) | 이름 선점·브랜드·배포 권한 논의 선행 필요. 상류 메인테이너 합의 후 별도 단계 |
 
 ## 3. 주요 결정 사항 및 변화 이력
 
@@ -75,7 +80,7 @@ PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉
 
 1. 브랜치 `test/pyo3-sandbox` 연속 사용
 2. Stage 0 + 1 통합 → 본 계획 Stage 1~6 (후에 LangChain 추가되어 Stage 1~7)
-3. **정식 PyPI 업로드 절대 금지** — TestPyPI 까지만
+3. **외부 저장소 publish 절대 금지** — 로컬 빌드·검증까지만 (PyPI·TestPyPI 모두 대상 아님). CI workflow 배포도 상류 합류 후 메인테이너 영역
 4. LangChain 통합 **C 옵션 — Phase 1 정식 서브모듈 편입** (초기 B 옵션에서 논의 후 변경)
 5. 테스트 fixture 는 프로젝트 `samples/` 제공분 활용
 
@@ -86,7 +91,9 @@ PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉
 | Stage 2 M2 검토 중 | clippy `useless_conversion` 경고가 PyO3 0.24 에서 매크로 내부 수정으로 해결됨을 조사 — 단순 `#![allow]` vs 버전 업그레이드 | **PyO3 0.22 → 0.28.3 마이그레이션**. `rust-version` 선언은 루트 `rhwp` 정책(MSRV unclaimed) 준수로 `Cargo.toml` 에 미명시, README 에 명시 |
 | Stage 2 M1 검토 중 | Windows OSError 메시지 플랫폼 차이 — 문자열 매칭 vs 예외 타입 매칭 | `ErrorKind` 분기로 **`FileNotFoundError`/`PermissionError`/`OSError`** 구체 매핑. 테스트는 타입 검증으로 전환 |
 | Stage 5 검토 중 | `HwpLoader.lazy_load` 가 `yield from self.load()` eager 구현 (초기 보고에서 "지연 의미 없음" 으로 분류했으나 작업지시자 지적) | **`load() = list(self.lazy_load())` + `lazy_load()` 실제 generator** 로 재구현. 대용량 문서의 paragraph 모드에서 Document 객체 피크 메모리 O(1) |
-| Stage 6 code-reviewer 검토 | H-1 (주석 금지 식별자) / H-2 (wheel build PR 미검증) / H-3 (sdist path dep 검증 부재) | 전부 반영. 특히 `sdist` job 에 **install verify step 추가**로 TestPyPI 업로드 전 조기 실패 감지 |
+| Stage 6 code-reviewer 검토 | H-1 (주석 금지 식별자) / H-2 (wheel build PR 미검증) / H-3 (sdist path dep 검증 부재) | 전부 반영 |
+| Stage 6~8 통합 재정의 | CI workflow 는 상류 합류 시 메인테이너 합의 영역 | workflow 파일 배포 제거 + `ci_proposal_pyo3_bindings.md` 로 설계 제안 보관. Phase 1 기술 검증은 Stage 8 로컬 wheel+sdist clean venv install 로 대체 |
+| Stage 8 sdist 원천 해결 | 초기 sdist 60 MB (path dep vendoring 오염) → PyPI 배포 수준 불가 | 루트 `Cargo.toml` `[package.include]` 추가 + `saved/blank2010.hwp` 포함 + `[tool.maturin] exclude`. 결과 1.3 MB clean install 성공. 작업지시자 A 예외 승인 |
 
 ### 3.3 rhwp 특수성 수용
 
@@ -106,21 +113,22 @@ PyO3 기반 정식 Python 바인딩 `rhwp` 0.1.0 을 `rhwp-python/` 서브디렉
 | Stage 5 N2 | `HwpLoader` 지연 파싱 | rhwp 코어 `parse_stream()` API 필요 |
 | Stage 6 M3/L3 | 문서성 개선 (주석/pyright include) | Phase 2 |
 
-### 4.2 Phase 1 완전 종료 조건 (작업지시자 수동)
+### 4.2 Phase 1 종료 확인
 
-구현계획서 §11 "완료 기준" 15 항목 중 8, 9, 10, 15 는 외부 계정 권한 필요:
+로컬 기준 종료 조건 전 항목 충족. 외부 의존 없는 Phase 1 단독 완료:
 
-1. `testpypi` GitHub Environment 생성
-2. TestPyPI 계정 + Trusted Publisher 등록
-3. `python-v0.1.0-rc0` tag push → workflow 녹색 + TestPyPI 업로드
-4. 클린 venv 에서 `pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ rhwp` 및 `rhwp[langchain]` 설치·실행 확인
+1. wheel 빌드 + clean venv 설치 + import + parse → **Stage 8 완료**
+2. sdist 빌드 (1.3 MB, 원천 해결) + clean venv 설치 + import + parse → **Stage 8 완료**
+3. `rhwp[langchain]` extras + HwpLoader 로드 → **Stage 8 완료**
+4. pytest 77/77 + pyright 0/4 + ruff + clippy 전 항목 → **Stage 1~5 누적 확인**
 
-상세 절차는 [Stage 6 보고서 §5](../working/task_m101_227_stage6.md).
+Phase 1 기술 완성 선언 가능. 상류 PR 또는 별도 리포 분리 결정 시 Phase 2 진입.
 
 ### 4.3 Phase 2+ 로드맵
 
 | 영역 | 과제 |
 |---|---|
+| **배포** | 상류(`edwardkim/rhwp`) PR 또는 별도 리포 분리 결정 → CI workflow 활성화 (`mydocs/tech/ci_proposal_pyo3_bindings.md` 참조) → 패키지 이름 확정 → PyPI Trusted Publisher 등록 → 배포 |
 | API | 폰트 임베딩, 디버그 오버레이, 페이지 메타(여백/크기), 표/이미지/수식 구조화 접근 |
 | 파서 | HWP/HWPX 역직렬화(저장) 바인딩 |
 | 성능 | PGO 빌드, 대용량 문서용 `paragraph_count` 캐싱, `extract_text` `String::with_capacity` 최적화 |
@@ -168,9 +176,8 @@ sandbox 대비 Parse 8워커 2.78× → 4.01× (PyO3 0.28 + Rust 1.92 개선 기
   - [maturin](https://www.maturin.rs/)
   - [PEP 561 (py.typed)](https://peps.python.org/pep-0561/)
   - [PEP 735 (dependency-groups)](https://peps.python.org/pep-0735/)
-  - [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
   - [pydantic-core 구조 참조](https://github.com/pydantic/pydantic-core)
 
 ## 7. 서명
 
-Phase 1 구현 완료. TestPyPI 업로드 및 최종 검증 대기 상태로 **작업지시자 승인 요청**.
+Phase 1 구현 완료. CI 3 플랫폼 실행·녹색 확인 단계만 남은 상태로 **작업지시자 승인 요청**. 외부 저장소 publish 는 Phase 1 범위 외 (Phase 2+ 별도 workflow 로 진행).

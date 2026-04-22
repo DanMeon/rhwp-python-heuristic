@@ -839,37 +839,43 @@ jobs:
           name: sdist
           path: rhwp-python/dist/*.tar.gz
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [test, build-linux, build-macos, build-windows, sdist]
-    runs-on: ubuntu-latest
-    environment: pypi                     # PyPI Trusted Publishing
-    permissions:
-      id-token: write
+  # NOTE: 외부 저장소 publish job 은 Phase 1 범위 외.
+  #   빌드 산출물은 Actions artifact 로만 업로드하여 로컬 검증에 활용.
+  #   외부 배포(PyPI 등)는 상류 메인테이너 합의 후 별도 단계로 진행.
+
+  verify-wheel:
+    # ^ 각 빌드된 wheel 을 클린 venv 에서 설치해 end-to-end 검증
+    needs: [build-linux, build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: wheels-linux-x86_64
+          - os: macos-latest
+            artifact: wheels-macos-aarch64
+          - os: windows-latest
+            artifact: wheels-windows
+    runs-on: ${{ matrix.os }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - uses: actions/download-artifact@v4
         with:
+          name: ${{ matrix.artifact }}
           path: dist
-          merge-multiple: true
-      - uses: PyO3/maturin-action@v1
-        with:
-          command: upload
-          args: --non-interactive --skip-existing dist/*
+      - run: pip install dist/*.whl
+      - run: python -c "import rhwp; print(rhwp.version())"
 ```
 
-### 8.2 PyPI Trusted Publishing 설정
+### 8.2 외부 저장소 publish 범위 외
 
-코드 작업이 아닌 PyPI 측 설정:
-1. https://pypi.org/manage/account/publishing/ 에서 Publisher 등록
-2. GitHub 리포: `edwardkim/rhwp`
-3. Workflow: `release.yml`
-4. Environment: `pypi`
+Phase 1 은 빌드 산출물을 **Actions artifact 로만** 업로드한다. PyPI·TestPyPI 포함 어떠한 외부 저장소에도 자동 publish 하지 않음. 이유:
 
-**주의**: API 토큰 방식 지양. OIDC 기반 Trusted Publishing이 현업 표준.
-
-### 8.3 TestPyPI 단계
-
-정식 PyPI 배포 전 TestPyPI에서 검증. `test.pypi.org` 별도 Trusted Publisher 등록.
+- 이름 선점 / 브랜드 혼동 방지 — 상류 메인테이너 합의 전 외부 업로드 금지
+- OIDC Trusted Publisher 설정도 Phase 1 에서는 하지 않음 (publish job 자체가 없으므로 불필요)
+- 배포가 필요한 시점 (Phase 2+) 에 별도 workflow 파일로 분리하여 관리
 
 ---
 
@@ -975,22 +981,22 @@ cd rhwp-python && maturin develop && python -c "import rhwp; print(rhwp.version(
 
 **완료 기준**: 단일 vs 4스레드 parse 실측 1.5배 이상
 
-### Stage 5: CI/CD 설정 + TestPyPI 검증 (2~3일)
+### Stage 5: CI/CD 파이프라인 (2~3일)
 
-**목표**: GitHub Actions 워크플로우 구성, TestPyPI 배포 확인
+**목표**: GitHub Actions 워크플로우 구성, wheel 빌드 + clean venv install 검증
 
 **산출물**:
-- `.github/workflows/release.yml`
-- `rhwp-python/README.md` 사용자용 완성
-- TestPyPI 배포 + 새 venv 설치 테스트
+- `.github/workflows/rhwp-python-release.yml` (test + build + verify-wheel, 외부 publish job 없음)
+- `rhwp-python/README.md` 사용자용 완성 (source install 안내)
+- CI 에서 빌드된 wheel 을 clean venv 에 install + import 검증
 - `mydocs/working/task_m{M}_{이슈}_stage5.md`
 
 **완료 기준**:
 ```bash
-# 깨끗한 venv에서
-pip install -i https://test.pypi.org/simple/ rhwp
-python -c "import rhwp; doc = rhwp.parse('test.hwp'); print(doc.extract_text())"
-# → 정상 동작
+# CI 에서 (verify-wheel job)
+pip install dist/*.whl
+python -c "import rhwp; print(rhwp.version())"
+# → 정상 동작. 외부 저장소 publish 는 Phase 1 범위 외
 ```
 
 ### Stage 6: 문서 + 최종 보고서 (1일)
@@ -1019,8 +1025,9 @@ python -c "import rhwp; doc = rhwp.parse('test.hwp'); print(doc.extract_text())"
 [ ] pyright 의도된 오류 케이스 전부 검출
 [ ] `maturin build --release` 성공, wheel 생성
 [ ] 새 venv에서 `pip install <wheel>` + import + parse 성공
-[ ] CI: Linux/macOS/Windows 3개 플랫폼 녹색
-[ ] TestPyPI에 업로드 + 클린 환경 설치 성공
+[ ] CI: Linux/macOS/Windows 3개 플랫폼 녹색 (test + wheel build + verify-wheel)
+[ ] `verify-wheel` job — 각 OS clean venv 에서 wheel install + import 성공
+[ ] 외부 저장소 publish 이력 0건 (workflow grep 확인)
 [ ] README.md 사용자 기준 실행 가능한 예제 포함
 [ ] samples/aift.hwp 파싱 → 텍스트 추출 → SVG 렌더 → PDF 내보내기 전체 동작
 [ ] 각 Stage 완료 보고서 (`mydocs/working/`) 존재

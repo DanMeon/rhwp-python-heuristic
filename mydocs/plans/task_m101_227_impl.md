@@ -14,7 +14,7 @@
 |---|---|
 | 브랜치 | `test/pyo3-sandbox` 연속 진행 |
 | Stage 수 | 7단계 (Stage 1~7) |
-| PyPI 정식 업로드 | **절대 금지**. TestPyPI까지만 |
+| 외부 저장소 publish | **절대 금지**. 소스/CI artifact 빌드 검증까지만 (PyPI·TestPyPI 모두 대상 아님) |
 | LangChain | Phase 1 정식 서브모듈 편입 (`rhwp.integrations.langchain.HwpLoader`) |
 | 테스트 fixture | 작업지시자 별도 제공 또는 `samples/` 제공분 사용 |
 
@@ -24,7 +24,7 @@
 2. `pyo3-sandbox/` 파일 **직접 복사 금지** — 참조만, 코드는 가이드 5~6절 템플릿 기반으로 새로 작성
 3. 모든 신규 파일은 `rhwp-python/` 내부에만 배치
 4. 각 Stage 종료 후 ✋ 승인 대기. 작업지시자 "진행"/"다음"/"ok"/"proceed" 응답 전까지 다음 Stage 착수 금지
-5. **PyPI 정식 업로드 절대 금지**. TestPyPI 외 실제 `pypi.org` 업로드 절대 금지
+5. **외부 저장소 publish 절대 금지**. PyPI·TestPyPI 포함 어떠한 외부 저장소 업로드 job 도 workflow 에 포함하지 않음
 6. PostToolUse 린트 훅(`ruff format`, `ruff check --fix`, `pyright`)이 자동 실행됨. 에디터 편집 후 로그만 확인
 7. `uv`로 venv 관리. `pip install` 금지 (글로벌·로컬 무관)
 
@@ -289,45 +289,31 @@ pyright python/ tests/
 - [ ] pyright 0 errors
 - [ ] `code-reviewer` 독립 리뷰
 
-## 10. Stage 6 — CI/CD + TestPyPI
+## 10. Stage 6 — CI 설계 제안 문서 (workflow 는 Phase 2+ 이관)
 
-### 10.1 변경 파일
+### 10.1 배경
 
-| 경로 | 변경 | 참조 |
-|---|---|---|
-| `.github/workflows/rhwp-python-release.yml` | `on.push.tags: "python-v*"`, `on.pull_request.paths: ["rhwp-python/**", ".github/workflows/rhwp-python-release.yml"]`. Jobs: `test` (OS × Python 매트릭스), `build-linux` (x86_64, aarch64, manylinux auto), `build-macos` (x86_64, aarch64), `build-windows`, `sdist`, `release` (tag only, TestPyPI only). `working-directory: rhwp-python` 일관 적용. **`release` job의 publish target은 TestPyPI로 고정** | 가이드 §8.1 |
-| `.github/workflows/rhwp-python-release.yml` `release` job | `environment: testpypi` + `maturin-action upload` 의 `--repository-url https://test.pypi.org/legacy/` 명시 | — |
-| `rhwp-python/tests/samples/` | CI에서 실제 HWP/HWPX 파싱 테스트 가능하도록 소용량 fixture 포함 (Stage 2에서 준비된 것 그대로) | — |
-| `mydocs/working/task_m101_227_stage6.md` | CI 실행 로그 요약, TestPyPI 업로드 성공 스크린샷/링크, 클린 환경 설치 검증 기록 | — |
+CI workflow 는 상류 합류 시 메인테이너와 별도 합의가 필요한 영역. 본 Phase 에서는 바인딩 본체와 분리하여 설계 제안 문서로만 보관한다.
 
-### 10.2 TestPyPI 설정 (작업지시자 수동 작업)
+### 10.2 변경 파일
 
-| 단계 | 담당 |
+| 경로 | 내용 |
 |---|---|
-| TestPyPI 계정 준비 (test.pypi.org) | 작업지시자 |
-| TestPyPI Trusted Publisher 등록 (리포 `DanMeon/rhwp-python`, workflow `release.yml`, environment `testpypi`) | 작업지시자 |
-| 첫 tag `python-v0.1.0-rc0` 생성 | 작업지시자 |
+| `mydocs/tech/ci_proposal_pyo3_bindings.md` | CI workflow 설계 제안 문서 — 8 job 전체 YAML (`test` 3OS×2Py / `test-slow` / `test-core-only` / `build-linux` x86_64+aarch64 / `build-macos` x86_64+aarch64 / `build-windows` / `sdist` / `verify-wheel` 3OS) + 적용 시점 안내 + 외부 저장소 publish 확장 예시 |
+| `mydocs/working/task_m101_227_stage6.md` | CI 설계 제안 문서 작성 경과 + Phase 1 에서 workflow 배포 제외 판단 근거 |
 
-**주의 — 절대 금지 사항**:
-- `pypi.org` (실제 PyPI) 에 어떠한 형태로도 업로드 금지 (원칙 1-5)
-- API 토큰 방식 지양 — OIDC만 사용
-- `release` job에 `pypi` environment 선언 금지
+### 10.3 배포 범위 (절대 금지 사항)
 
-### 10.3 완료 기준
+- `.github/workflows/rhwp-python-*.yml` 파일 배포 금지 (fork 리포에도 포함하지 않음)
+- 외부 저장소 publish job 설계 포함 안 함 — `ci_proposal` 문서에 "향후 배포 job 확장" 예시만 수록 (실제 활성화는 Phase 2+)
+- OIDC Trusted Publisher 설정 금지
+- `environment.name` 에 `pypi` 또는 `testpypi` 선언 금지
 
-- [ ] GitHub Actions 매트릭스: Linux/macOS/Windows × Python 3.9/3.12 녹색
-- [ ] Linux 휠: x86_64 + aarch64 둘 다 manylinux 태그로 생성
-- [ ] macOS 휠: x86_64 + aarch64 (universal 아님) 둘 다 생성
-- [ ] Windows 휠: 1개 생성
-- [ ] sdist 생성
-- [ ] TestPyPI에 `rhwp-0.1.0-cp39-abi3-*.whl` + `rhwp-0.1.0.tar.gz` 업로드 완료
-- [ ] 클린 venv:
-  - [ ] `pip install -i https://test.pypi.org/simple/ rhwp` 성공
-  - [ ] `python -c "import rhwp; print(rhwp.parse('sample.hwp').extract_text()[:100])"` 성공
-  - [ ] `pip install -i https://test.pypi.org/simple/ "rhwp[langchain]"` 성공
-  - [ ] `from rhwp.integrations.langchain import HwpLoader; HwpLoader('sample.hwp').load()` 성공
-- [ ] 정식 PyPI 업로드 이력 0건 (원칙 1-5 준수 재확인)
-- [ ] `code-reviewer` 리뷰 (workflow 파일)
+### 10.4 완료 기준
+
+- [ ] `ci_proposal_pyo3_bindings.md` 설계 문서 완성
+- [ ] `.github/workflows/` 에 `rhwp-python-*` workflow 파일 0개 (grep 확인)
+- [ ] Phase 1 기술 검증은 **Stage 8 로컬 wheel + sdist clean venv install 검증** 으로 대체
 
 ## 11. Stage 7 — 문서 + 최종 보고서
 
@@ -340,25 +326,35 @@ pyright python/ tests/
 | `mydocs/report/task_m101_227_report.md` | Phase 1 전체 최종 보고서. 가이드 §11 체크리스트 15항목 전부 체크 + 근거 링크. 각 Stage 보고서 링크. 후속 과제(Phase 2+) |
 | `mydocs/orders/YYYYMMDD.md` | 해당 날짜 오늘할일에 본 타스크 `#227 완료` 기입 |
 
-### 11.2 완료 기준 (Phase 1 최종 = 가이드 §11 전항)
+### 11.2 완료 기준 (Phase 1 최종 = 로컬 검증 기준)
 
-가이드 §11 체크리스트 15항목 전부 체크:
+CI workflow 배포가 Phase 2+ 이관되어 체크리스트를 **로컬 검증 기준** 으로 재정의:
 
-- [ ] rhwp 코어(`/src/`, 루트 `Cargo.toml`, 루트 `pyproject.toml`) 수정 이력 없음 (`git log --name-only` 확인)
+- [ ] rhwp 코어 **로직** 수정 이력 없음 (`/src/**/*.rs` 변경 0건). 루트 `Cargo.toml` 은 `[package.include]` 메타데이터만 추가 (원칙 4 예외, 작업지시자 승인)
 - [ ] `cd rhwp-python && maturin develop --release` 성공
 - [ ] `python -c "import rhwp"` 성공
-- [ ] pytest 전체 통과 (core + langchain extras 미설치/설치 양쪽)
+- [ ] pytest 77/77 (core 48 + langchain 29)
 - [ ] pyright 0 errors on 정상 케이스
-- [ ] pyright 의도된 오류 케이스 전부 검출
-- [ ] `maturin build --release` 성공, wheel 생성
-- [ ] 새 venv에서 `pip install <wheel>` + import + parse 성공
-- [ ] CI: Linux/macOS/Windows 3개 플랫폼 녹색
-- [ ] TestPyPI에 업로드 + 클린 환경 설치 성공
-- [ ] README.md 사용자 기준 실행 가능한 예제 포함
-- [ ] samples의 HWP 파일 파싱 → 텍스트 추출 → SVG 렌더 → PDF 내보내기 전체 동작
-- [ ] 각 Stage 완료 보고서 (`mydocs/working/`) 존재 (stage1~7)
-- [ ] 최종 보고서 (`mydocs/report/`) 작성 완료
-- [ ] PyPI 정식 업로드 이력 0건 확인
+- [ ] pyright 의도된 오류 4건 전부 검출
+- [ ] `maturin build --release` 성공, wheel 생성 (Stage 8)
+- [ ] 클린 venv `pip install <wheel>` + import + parse 성공 (Stage 8)
+- [ ] `maturin sdist` 성공 + 클린 venv install + Rust 컴파일 + parse 성공 (Stage 8 — 60MB → 1.3MB 원천 해결)
+- [ ] `rhwp[langchain]` extras 설치 + HwpLoader 동작 (Stage 8)
+- [ ] README.md 실행 가능 예제 포함
+- [ ] samples HWP 파일 end-to-end (parse → text → SVG → PDF)
+- [ ] 각 Stage 완료 보고서 (stage1~8) 존재
+- [ ] 최종 보고서 작성 완료
+
+### 11.3 Stage 8 — 로컬 wheel + sdist 배포 검증 (신설)
+
+**범위**: `maturin build --release` + `maturin sdist` 로 산출물 생성 → 완전 새 venv 에서 clean install + import + parse + extras 검증. **Phase 1 기술 완성 선언** 단계.
+
+**주요 성과**:
+- wheel 3.0 MB, sdist 1.3 MB (path dep vendoring 원천 해결)
+- 둘 다 clean venv 에서 설치·동작 확인
+- 루트 `Cargo.toml` `[package.include]` 추가 (`src/**/*`, `Cargo.toml`, `LICENSE`, `README.md`, `saved/blank2010.hwp`) — 작업지시자 원칙 4 예외 승인
+
+**산출물**: `mydocs/working/task_m101_227_stage8.md` + `rhwp-python/dist/*.whl` + `rhwp-python/dist/*.tar.gz`
 
 ## 12. 각 Stage 공통 완료 절차
 
@@ -377,10 +373,9 @@ pyright python/ tests/
 | 루트 Cargo.toml workspace 충돌 | Stage 1 `maturin develop` 실패 | `rhwp-python/Cargo.toml`에 빈 `[workspace]` 선언으로 서브 workspace 독립화 |
 | `RefCell !Sync` 컴파일 에러 | Stage 4 GIL 해제 시 | 가이드 §12.3 — `parse`는 새 생성, `render_pdf`는 소유권 있는 `Vec<String>` 전달로 회피 |
 | `render_pdf` `list[int]` 노출 | Stage 3 테스트 | `PyBytes::new` 명시, 테스트 `isinstance(bytes)` |
-| abi3-py39 휠 3.9에서 거부 | Stage 6 CI | CI 매트릭스 3.9 포함, `abi3-py39` feature 고정 |
-| TestPyPI OIDC 권한 오류 | Stage 6 release job | Trusted Publisher 등록 상태 점검. environment 이름 정확히 `testpypi` |
-| 실수로 PyPI 정식 업로드 트리거 | Stage 6 | `release.yml`에 `pypi` environment 절대 선언하지 않기. tag 트리거도 TestPyPI 전용 `python-v*-rc*` 패턴 검토 |
-| CI LangChain 테스트가 extras 미설치 환경에서 실패 | Stage 6 | Stage 5에서 `importorskip` 확인. CI의 test job은 `langchain-core` 포함 조건 + 미포함 조건 양쪽 매트릭스 |
+| abi3-py39 휠 3.9에서 거부 | Stage 8 | `abi3-py39` feature 고정. CI 활성화 시 매트릭스 3.9 포함 |
+| sdist path dep vendoring 오염 | Stage 8 | 루트 `Cargo.toml` `[package.include]` + `saved/blank2010.hwp` + 바인딩 `[tool.maturin] exclude` 로 원천 해결 |
+| `.github/workflows/` 배포 실수 | Stage 6 | fork 리포에도 `rhwp-python-*` workflow 파일 배포하지 않음. `ci_proposal_pyo3_bindings.md` 문서로만 보관 |
 
 ## 14. 서브에이전트 활용 지점
 
@@ -389,8 +384,9 @@ pyright python/ tests/
 | Stage 1 시작 전 | `Explore` (quick) | 루트 `Cargo.toml`의 `[workspace]` 선언 여부 확인 |
 | 각 Stage 완료 시 | `code-reviewer` | 변경 diff 독립 리뷰 (회귀, 규약 준수, 가이드 절 대조) |
 | PyO3 컴파일 에러 디버깅 | `debugger` | `RefCell !Sync`, `Send` 경계, lifetime 에러 |
-| Stage 6 CI 설정 검증 | `Explore` (medium) | `pydantic-core` 등 참조 리포의 `release.yml` 패턴 대조 |
-| Stage 7 최종 보고서 작성 전 | `test-automator` | 가이드 §11 체크리스트 15항목 독립 검증 |
+| Stage 6 CI 제안 검증 | `research-analyst` | pydantic-core / polars / tokenizers 의 CI 패턴 + path dep 처리 조사 |
+| Stage 8 sdist 원천 해결 검증 | `research-analyst` | path dep + maturin sdist 현업 해법 조사 |
+| Stage 7 최종 보고서 작성 전 | `test-automator` | 체크리스트 독립 검증 |
 
 ## 15. 참고 자료
 

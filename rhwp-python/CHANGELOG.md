@@ -47,8 +47,9 @@ Phase 1 milestone (task #227).
 
 ### Distribution
 
-- First TestPyPI upload: `python-v0.1.0-rc0` tag (pending maintainer approval).
-- Production PyPI release gated on subsequent phases.
+- Local `maturin build --release` wheel (3.0 MB) and `maturin sdist` (1.3 MB, path dep vendoring origin-fixed) both verified end-to-end in a clean venv: install → import → `rhwp.parse` → `HwpLoader` load.
+- CI workflow is preserved as a design proposal at `mydocs/tech/ci_proposal_pyo3_bindings.md` for upstream discussion; no `.github/workflows/rhwp-python-*.yml` is deployed in Phase 1.
+- PyPI / TestPyPI publication is out of scope for Phase 1 (upstream maintainer alignment required — naming, ownership, trusted publisher).
 
 [Unreleased]: https://github.com/DanMeon/rhwp-python/compare/python-v0.1.0...HEAD
 [0.1.0]: https://github.com/DanMeon/rhwp-python/releases/tag/python-v0.1.0
