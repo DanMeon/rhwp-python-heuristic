@@ -163,7 +163,8 @@ doc = rhwp.parse("a.hwp")      # 최상위 함수
 name = "rhwp-python"
 version = "0.1.0"                       # rhwp 코어와 별도 버전 (3.3 참조)
 edition = "2021"
-rust-version = "1.75"
+# * rust-version 미명시 — 루트 rhwp 정책 (stable Rust, MSRV unclaimed) 준수.
+#   PyO3 0.28 이 Rust 1.83+ 요구하지만 이는 README 문서로 안내
 license = "MIT"
 description = "Python bindings for rhwp — HWP/HWPX parser and renderer"
 repository = "https://github.com/edwardkim/rhwp"
@@ -189,7 +190,7 @@ name = "_rhwp"
 crate-type = ["cdylib", "rlib"]          # cdylib: Python ext / rlib: 향후 stub_gen 바이너리용
 
 [dependencies]
-pyo3 = { version = "0.22", features = ["extension-module", "abi3-py39"] }
+pyo3 = { version = "0.28", features = ["extension-module", "abi3-py39"] }
 # ^ abi3-py39: Python 3.9+ 단일 휠로 전부 커버
 rhwp = { path = ".." }                    # 코어 경로 의존성 (무수정 원칙)
 
@@ -217,7 +218,7 @@ pydantic-core 스타일을 rhwp에 맞춰 이식.
 
 ```toml
 [build-system]
-requires = ["maturin>=1.7,<2"]
+requires = ["maturin>=1.13,<2"]
 build-backend = "maturin"
 
 [project]
@@ -262,8 +263,8 @@ Issues = "https://github.com/edwardkim/rhwp/issues"
 [project.optional-dependencies]
 langchain = ["langchain-core>=0.2"]
 
-[dependency-groups]                      # PEP 735 (maturin 1.7+ 지원)
-dev = ["maturin>=1.7"]
+[dependency-groups]                      # PEP 735 (maturin 1.7+ 지원, PyO3 0.28은 maturin 1.13+ 필요)
+dev = ["maturin>=1.13"]
 testing = [
     {include-group = "dev"},
     "pytest>=8",
@@ -334,7 +335,8 @@ mod version;
 
 use document::PyDocument;
 
-#[pymodule]
+// ^ gil_used = true: free-threaded Python 비활성 (DocumentCore 내부 RefCell 캐시가 !Sync)
+#[pymodule(gil_used = true)]
 fn _rhwp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // * 버전 함수
     m.add_function(wrap_pyfunction!(version::version, m)?)?;
@@ -363,7 +365,8 @@ use pyo3::types::PyBytes;
 
 use crate::errors::{parse_error_to_py, ParseError};
 
-#[pyclass(name = "Document", module = "rhwp")]
+// ^ unsendable: DocumentCore 내부 RefCell 필드로 !Sync — 다른 스레드 접근 시 런타임 패닉 방어
+#[pyclass(name = "Document", module = "rhwp", unsendable)]
 pub struct PyDocument {
     inner: rhwp::document_core::DocumentCore,
 }
@@ -380,7 +383,7 @@ impl PyDocument {
     fn new(py: Python<'_>, path: &str) -> PyResult<Self> {
         let path = path.to_owned();
         let doc = py
-            .allow_threads(move || load_document(path))
+            .detach(move || load_document(path))
             .map_err(parse_error_to_py)?;
         Ok(PyDocument { inner: doc })
     }
@@ -464,15 +467,15 @@ impl PyDocument {
     fn render_pdf<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let svgs = self.render_all_svg_internal()?;
         let bytes = py
-            .allow_threads(move || rhwp::renderer::pdf::svgs_to_pdf(&svgs))
+            .detach(move || rhwp::renderer::pdf::svgs_to_pdf(&svgs))
             .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
-        Ok(PyBytes::new_bound(py, &bytes))
+        Ok(PyBytes::new(py, &bytes))
     }
 
     fn export_pdf(&self, py: Python<'_>, output_path: &str) -> PyResult<usize> {
         let svgs = self.render_all_svg_internal()?;
         let output_path = output_path.to_owned();
-        py.allow_threads(move || -> PyResult<usize> {
+        py.detach(move || -> PyResult<usize> {
             let bytes = rhwp::renderer::pdf::svgs_to_pdf(&svgs)
                 .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
             std::fs::write(&output_path, &bytes)
@@ -963,7 +966,7 @@ cd rhwp-python && maturin develop && python -c "import rhwp; print(rhwp.version(
 
 ### Stage 4: GIL 해제 + 성능 벤치 (1일)
 
-**목표**: `parse`/`render_pdf`에 `py.allow_threads` 적용, 벤치로 검증
+**목표**: `parse`/`render_pdf`에 `py.detach` 적용, 벤치로 검증
 
 **산출물**:
 - `src/document.rs`, `src/errors.rs` GIL 해제 리팩터
@@ -1038,16 +1041,30 @@ python -c "import rhwp; doc = rhwp.parse('test.hwp'); print(doc.extract_text())"
 
 **현상**: PyO3 기본 변환에서 `Vec<u8>`이 Python `list[int]`로 노출됨. `bytes`로 하려면 명시 필요.
 
-**해결**: `PyBytes::new_bound(py, &vec)` 사용 (5.2절 render_pdf 참고).
+**해결**: `PyBytes::new(py, &vec)` 사용 (5.2절 render_pdf 참고).
 
-### 12.3 `RefCell` 기반 !Sync
+### 12.3 `RefCell` 기반 !Sync + `#[pyclass(unsendable)]`
 
-**현상**: `&DocumentCore`를 `py.allow_threads` 클로저에 넘기면 컴파일 에러.
+**현상 1 — 컴파일 에러 (`#[pyclass]` Sync 요구)**:
+PyO3 0.23+ 에서 `#[pyclass]` 기본값은 `T: Sync` 요구. `DocumentCore` 는 `RefCell<Vec<Option<PageRenderTree>>>` 등 `!Sync` 필드를 가지므로 컴파일 실패.
 
-**해결**: 코어 무수정 원칙하에서:
+**해결 1**: `#[pyclass(..., unsendable)]` 지정. 타 스레드 접근 시 **런타임 패닉**으로 보호 (컴파일은 통과).
+
+```rust
+#[pyclass(name = "Document", module = "rhwp", unsendable)]
+pub struct PyDocument { ... }
+```
+
+**현상 2 — `py.detach` 클로저 캡처 에러**: `&DocumentCore`를 `py.detach` 클로저에 넘기면 `!Send` 로 컴파일 에러.
+
+**해결 2**: 코어 무수정 원칙하에서:
 - `parse()` — 새 `DocumentCore`를 클로저 내부에서 생성만 → OK
 - `render_pdf()` PDF 변환 단계 — 소유권 있는 `Vec<String>` 전달 → OK
 - 기타 메서드 — GIL 유지 (sandbox 결과와 동일)
+
+**현상 3 — free-threaded Python 기본 허용 (PyO3 0.27+)**: `#[pymodule]` 기본값이 free-threaded 허용. `RefCell` 기반 단일 스레드 설계와 충돌 가능.
+
+**해결 3**: `#[pymodule(gil_used = true)]` 로 명시 GIL 요구.
 
 상세: [gil_release.md](../../pyo3-sandbox/docs/gil_release.md).
 

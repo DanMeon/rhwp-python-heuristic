@@ -14,7 +14,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `rhwp-python/Cargo.toml` | crate manifest: `[lib] crate-type=["cdylib","rlib"]`, pyo3 0.22 `abi3-py39`, `rhwp = { path = ".." }`, release profile (lto=fat, codegen-units=1, strip=true), 빈 `[workspace]` 격리 |
+| `rhwp-python/Cargo.toml` | crate manifest: `[lib] crate-type=["cdylib","rlib"]`, pyo3 0.22 `abi3-py39` (Stage 2에서 0.28.3으로 마이그레이션), `rhwp = { path = ".." }`, release profile (lto=fat, codegen-units=1, strip=true), 빈 `[workspace]` 격리 |
 | `rhwp-python/pyproject.toml` | maturin build, `python-source = "python"`, `module-name = "rhwp._rhwp"`, dynamic version, classifiers, PEP 735 `[dependency-groups]`, pytest/ruff/pyright 설정 |
 | `rhwp-python/src/lib.rs` | `#[pymodule] fn _rhwp` — `version`, `rhwp_core_version` 등록만 |
 | `rhwp-python/src/version.rs` | `version()` → `CARGO_PKG_VERSION`, `rhwp_core_version()` → `rhwp::version()` |

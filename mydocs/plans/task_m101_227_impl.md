@@ -176,7 +176,7 @@ pyright python/ tests/
 ### 6.4 핵심 구현 포인트
 
 - `load_document(path: String)` — `std::fs::read` + `DocumentCore::from_bytes` (가이드 §5.2 그대로)
-- `#[new]` 생성자는 **`py.allow_threads` 없이** Stage 2에서 동기 구현 (Stage 4에서 GIL 해제 리팩터)
+- `#[new]` 생성자는 **`py.detach` 없이** Stage 2에서 동기 구현 (Stage 4에서 GIL 해제 리팩터)
 - 에러 매핑: `std::io::Error` → `PyIOError`, 파싱 에러 → `PyValueError("parse failed: ...")`
 
 ### 6.5 완료 기준
@@ -205,7 +205,7 @@ pyright python/ tests/
 
 ### 7.2 핵심 구현 포인트
 
-- `render_pdf` 반환 타입: `PyResult<Bound<'py, PyBytes>>` — **반드시 `PyBytes::new_bound(py, &bytes)`** (가이드 §12.4). `Vec<u8>` 직접 반환 금지 (list[int] 노출)
+- `render_pdf` 반환 타입: `PyResult<Bound<'py, PyBytes>>` — **반드시 `PyBytes::new(py, &bytes)`** (가이드 §12.4). `Vec<u8>` 직접 반환 금지 (list[int] 노출)
 - `export_svg` 파일명 규칙: 1페이지 → `{prefix}.svg`, 다중 → `{prefix}_{NNN}.svg` (001부터)
 - `export_svg` 기본 prefix `"page"`
 - Stage 3에서는 GIL 해제 미적용 (Stage 4 담당)
@@ -228,16 +228,17 @@ pyright python/ tests/
 
 | 경로 | 변경 | 참조 |
 |---|---|---|
-| `src/document.rs` | `PyDocument::new` 에 `py.allow_threads(move \|\| load_document(path))` 적용. `render_pdf` / `export_pdf`의 PDF 변환 단계에 `py.allow_threads` 적용 | 가이드 §5.2, §12.3 |
+| `src/document.rs` | `PyDocument::new` 에 `py.detach(move \|\| load_document(path))` 적용. `render_pdf` / `export_pdf`의 PDF 변환 단계에 `py.detach` 적용 | 가이드 §5.2, §12.3 |
 | `src/errors.rs` | `ParseError`가 `Send` 만족하도록 확인 (문자열 `String` + `io::Error` 는 기본 `Send`) | — |
 | `benches/bench_gil.py` | `ThreadPoolExecutor(max_workers={1,2,4,8})` 로 다수 파일 parse 병렬 처리 시간 측정. 기존 sandbox `bench_gil.py` 로직 재작성 | sandbox `bench_gil.py` |
 | `mydocs/working/task_m101_227_stage4.md` | 측정 결과 표 + 분석 | sandbox `docs/gil_release.md` 형식 |
 
 ### 8.2 핵심 구현 포인트
 
-- `parse()` 는 클로저 내부에서 새 `DocumentCore` 생성만 하므로 `&self.inner` 캡처 없음 → `allow_threads` OK (가이드 §12.3)
+- `parse()` 는 클로저 내부에서 새 `DocumentCore` 생성만 하므로 `&self.inner` 캡처 없음 → `detach` OK (가이드 §12.3)
 - `render_pdf()`의 SVG 렌더링 단계는 `&self.inner`(RefCell 내부) 접근이라 GIL 유지. **PDF 변환(`svgs_to_pdf(&svgs)`)만** GIL 해제 (가이드 §12.3 sandbox 검증분 그대로)
 - 다른 메서드(`extract_text`, `render_svg` 등)는 GIL 유지 (Phase 1 범위에서는 적용 불가 — 가이드 §12.3)
+- **PyO3 버전**: Stage 2 내에서 PyO3 0.22 → **0.28.3** 마이그레이션 완료 (Cargo.toml, lib.rs, document.rs 반영). Stage 4 는 처음부터 `py.detach(move || ...)` 로 작성 (가이드 §5.2 업데이트분 참조). sandbox 는 0.22 를 유지하므로 참조 시 이름 번역 필요
 
 ### 8.3 완료 기준
 
@@ -375,7 +376,7 @@ pyright python/ tests/
 |---|---|---|
 | 루트 Cargo.toml workspace 충돌 | Stage 1 `maturin develop` 실패 | `rhwp-python/Cargo.toml`에 빈 `[workspace]` 선언으로 서브 workspace 독립화 |
 | `RefCell !Sync` 컴파일 에러 | Stage 4 GIL 해제 시 | 가이드 §12.3 — `parse`는 새 생성, `render_pdf`는 소유권 있는 `Vec<String>` 전달로 회피 |
-| `render_pdf` `list[int]` 노출 | Stage 3 테스트 | `PyBytes::new_bound` 명시, 테스트 `isinstance(bytes)` |
+| `render_pdf` `list[int]` 노출 | Stage 3 테스트 | `PyBytes::new` 명시, 테스트 `isinstance(bytes)` |
 | abi3-py39 휠 3.9에서 거부 | Stage 6 CI | CI 매트릭스 3.9 포함, `abi3-py39` feature 고정 |
 | TestPyPI OIDC 권한 오류 | Stage 6 release job | Trusted Publisher 등록 상태 점검. environment 이름 정확히 `testpypi` |
 | 실수로 PyPI 정식 업로드 트리거 | Stage 6 | `release.yml`에 `pypi` environment 절대 선언하지 않기. tag 트리거도 TestPyPI 전용 `python-v*-rc*` 패턴 검토 |
