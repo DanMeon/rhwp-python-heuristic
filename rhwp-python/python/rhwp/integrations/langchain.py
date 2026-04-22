@@ -44,6 +44,16 @@ class HwpLoader(BaseLoader):
         self.mode: LoadMode = mode
 
     def load(self) -> list[Document]:
+        # ^ lazy_load 를 전량 수집 — 결과 list 제공이 필요한 호출자용
+        return list(self.lazy_load())
+
+    def lazy_load(self) -> Iterator[Document]:
+        """문서를 파싱한 뒤 Document 객체를 순차 yield.
+
+        파싱 자체는 ``rhwp.parse()`` 특성상 한 번에 완료되지만, Document 객체
+        생성은 지연된다. ``paragraph`` 모드에서 전체 문단 리스트를 메모리에
+        쌓지 않고 벡터DB 색인 등 스트리밍 소비자에게 바로 전달 가능.
+        """
         doc = rhwp.parse(self.path)
         base_metadata = {
             "source": self.path,
@@ -54,23 +64,16 @@ class HwpLoader(BaseLoader):
         }
 
         if self.mode == "single":
-            return [
-                Document(
-                    page_content=doc.extract_text(),
-                    metadata=base_metadata,
-                )
-            ]
-
-        # * paragraph 모드 — 빈 문단 제외 + 원본 인덱스 보존
-        return [
-            Document(
-                page_content=para,
-                metadata={**base_metadata, "paragraph_index": idx},
+            yield Document(
+                page_content=doc.extract_text(),
+                metadata=base_metadata,
             )
-            for idx, para in enumerate(doc.paragraphs())
-            if para.strip()
-        ]
+            return
 
-    def lazy_load(self) -> Iterator[Document]:
-        """BaseLoader 표준 시그니처. rhwp 파싱은 빠르므로 즉시 yield."""
-        yield from self.load()
+        # * paragraph 모드 — 빈 문단 제외 + 원본 인덱스 보존하며 lazy yield
+        for idx, para in enumerate(doc.paragraphs()):
+            if para.strip():
+                yield Document(
+                    page_content=para,
+                    metadata={**base_metadata, "paragraph_index": idx},
+                )

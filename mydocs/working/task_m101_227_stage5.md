@@ -73,14 +73,34 @@ def test_file_not_found(self) -> None:
 
 Stage 2 M1 개선(`src/errors.rs` 에 `ErrorKind::NotFound → PyFileNotFoundError`) 으로 더 구체적인 예외 계층 이용. `FileNotFoundError`는 `OSError` 서브클래스라 하위 호환 보장.
 
-### 3.5 `lazy_load` — 의도된 eager 구현
+### 3.5 `lazy_load` — 실제 Document 객체 생성 지연 (개선됨)
+
+초기 구현은 `yield from self.load()` 로 내부적으로 전체 리스트를 먼저 만든 뒤 yield (eager) — LangChain 스트리밍 소비자에게 메모리 이득 0. 작업지시자 지적으로 개선.
 
 ```python
+def load(self) -> list[Document]:
+    return list(self.lazy_load())
+
 def lazy_load(self) -> Iterator[Document]:
-    yield from self.load()
+    doc = rhwp.parse(self.path)
+    base_metadata = {...}
+    if self.mode == "single":
+        yield Document(page_content=doc.extract_text(), metadata=base_metadata)
+        return
+    for idx, para in enumerate(doc.paragraphs()):
+        if para.strip():
+            yield Document(
+                page_content=para,
+                metadata={**base_metadata, "paragraph_index": idx},
+            )
 ```
 
-BaseLoader 추상 메서드 요구 충족. 실제 지연 로딩은 Phase 2+ 에서 문단별 스트리밍 파싱 인프라 정비 후 재설계 (현재 `rhwp.parse()` 는 전체 문서 파싱이라 지연 의미 없음).
+**지연 범위**:
+- `rhwp.parse()` 자체는 라이브러리 제약상 한 번에 파싱 (지연 불가)
+- **`Document` 객체 생성은 lazy** — `paragraph` 모드에서 수천 개 문단을 메모리에 list 로 쌓지 않음
+- LangChain 소비자(벡터DB 색인 등)가 iterator 로 하나씩 소비하면 Document 객체 피크 메모리 O(1)
+
+`load()` 는 `list(self.lazy_load())` 단순 위임 — 동일 동작 유지, pytest 29/29 회귀 0.
 
 ## 4. 검증 결과
 
