@@ -19,10 +19,12 @@ fn load_document(path: String) -> Result<rhwp::document_core::DocumentCore, Pars
 #[pymethods]
 impl PyDocument {
     #[new]
-    fn new(path: &str) -> PyResult<Self> {
-        // ^ Stage 3: GIL 해제는 Stage 4 에서 py.detach 로 적용
+    fn new(py: Python<'_>, path: &str) -> PyResult<Self> {
+        // ^ py.detach 로 파일 I/O + 파싱 동안 GIL 해제 (DocumentCore 는 클로저 내부에서만 생성)
         let path_owned = path.to_owned();
-        let doc = load_document(path_owned).map_err(parse_error_to_py)?;
+        let doc = py
+            .detach(move || load_document(path_owned))
+            .map_err(parse_error_to_py)?;
         Ok(PyDocument { inner: doc })
     }
 
@@ -104,19 +106,24 @@ impl PyDocument {
     }
 
     fn render_pdf<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        // ^ PyBytes::new (PyO3 0.23+) — infallible, ? 없음. `list[int]` 노출 방지
+        // ^ SVG 렌더링은 GIL 유지 (&self.inner 필요). PDF 변환만 py.detach 로 GIL 해제 —
+        //   소유권 있는 Vec<String> 전달로 !Sync/!Send 경계 회피 (가이드 §12.3)
         let svgs = self.render_all_svg_internal()?;
-        let bytes = rhwp::renderer::pdf::svgs_to_pdf(&svgs)
+        let bytes = py
+            .detach(move || rhwp::renderer::pdf::svgs_to_pdf(&svgs))
             .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
         Ok(PyBytes::new(py, &bytes))
     }
 
-    fn export_pdf(&self, output_path: &str) -> PyResult<usize> {
+    fn export_pdf(&self, py: Python<'_>, output_path: &str) -> PyResult<usize> {
         let svgs = self.render_all_svg_internal()?;
-        let bytes = rhwp::renderer::pdf::svgs_to_pdf(&svgs)
-            .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
-        std::fs::write(output_path, &bytes).map_err(|e| PyIOError::new_err(e.to_string()))?;
-        Ok(bytes.len())
+        let output_path = output_path.to_owned();
+        py.detach(move || -> PyResult<usize> {
+            let bytes = rhwp::renderer::pdf::svgs_to_pdf(&svgs)
+                .map_err(|e| PyValueError::new_err(format!("PDF conversion failed: {e}")))?;
+            std::fs::write(&output_path, &bytes).map_err(|e| PyIOError::new_err(e.to_string()))?;
+            Ok(bytes.len())
+        })
     }
 
     fn __repr__(&self) -> String {
@@ -144,6 +151,6 @@ impl PyDocument {
 }
 
 #[pyfunction]
-pub fn parse(path: &str) -> PyResult<PyDocument> {
-    PyDocument::new(path)
+pub fn parse(py: Python<'_>, path: &str) -> PyResult<PyDocument> {
+    PyDocument::new(py, path)
 }
