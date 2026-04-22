@@ -1,12 +1,13 @@
-name: rhwp-python CI / TestPyPI
+name: rhwp-python CI (test + wheel build)
 
 # 트리거:
-#   - `python-v*` 태그 → 전체 파이프라인 (test → build → TestPyPI 업로드)
 #   - PR 중 rhwp-python 관련 변경 → test 계열만
-#   - workflow_dispatch → 수동 dry-run (tag 전 wheel 빌드 사전 검증)
+#   - workflow_dispatch 수동 → test + build + sdist + verify (로컬 검증 대용)
+#   - tag push → build/sdist artifact 업로드 (외부 배포 job 없음)
 #
-# WARNING: TestPyPI 전용. 정식 배포 설정(환경/URL/repository-url)을 의도적으로 포함하지 않음.
-#   수행계획서 §3 원칙 4 — 정식 배포는 작업지시자 별도 승인 필수.
+# NOTE: 배포(PyPI / TestPyPI) 설정을 의도적으로 포함하지 않음.
+#   어떠한 외부 저장소로도 자동 publish 하지 않는다.
+#   이름 선점/브랜드 혼동 방지 — 외부 배포는 상류 메인테이너 합의 후 별도 단계로 진행.
 
 on:
   push:
@@ -129,7 +130,7 @@ jobs:
           fi
 
   build-linux:
-    name: Build Linux (${{ matrix.target }})
+    name: Build Linux wheel (${{ matrix.target }})
     needs: [test]
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -152,7 +153,7 @@ jobs:
           path: rhwp-python/dist/*.whl
 
   build-macos:
-    name: Build macOS (${{ matrix.target }})
+    name: Build macOS wheel (${{ matrix.target }})
     needs: [test]
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
@@ -176,7 +177,7 @@ jobs:
           path: rhwp-python/dist/*.whl
 
   build-windows:
-    name: Build Windows
+    name: Build Windows wheel
     needs: [test]
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
@@ -211,8 +212,7 @@ jobs:
           command: sdist
           args: --out dist
           working-directory: rhwp-python
-      # ^ sdist 의 `path = ".."` 의존성이 self-contained 여야 TestPyPI 설치가 성공한다.
-      #   여기서 먼저 실패하면 TestPyPI 업로드 전에 잡힌다.
+      # ^ `path = ".."` 의존성이 self-contained 여야 설치 성공. 여기서 조기 감지.
       - name: Verify sdist installs in clean venv
         shell: bash
         run: |
@@ -224,32 +224,51 @@ jobs:
           name: sdist
           path: rhwp-python/dist/*.tar.gz
 
-  # WARNING: TestPyPI 전용. 정식 배포 환경 선언 없음.
-  release-testpypi:
-    name: Publish to TestPyPI
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [test, test-slow, test-core-only, build-linux, build-macos, build-windows, sdist]
-    runs-on: ubuntu-latest
-    environment:
-      name: testpypi
-      url: https://test.pypi.org/project/rhwp/
-    permissions:
-      id-token: write
-      contents: read
+  verify-wheel:
+    # ^ 각 빌드된 wheel 을 클린 venv 에서 설치하고 기본 API + extras 검증
+    #   실제 배포 전 "wheel 자체가 설치 가능한가" 를 end-to-end 로 확인하는 단계
+    name: Verify wheel install (${{ matrix.os }})
+    needs: [build-linux, build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: wheels-linux-x86_64
+          - os: macos-latest
+            artifact: wheels-macos-aarch64
+          - os: windows-latest
+            artifact: wheels-windows
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
+          name: ${{ matrix.artifact }}
           path: dist
-          merge-multiple: true
-      - name: Publish (OIDC Trusted Publisher)
-        uses: PyO3/maturin-action@v1
-        with:
-          command: upload
-          args: >-
-            --repository-url https://test.pypi.org/legacy/
-            --non-interactive
-            --skip-existing
-            dist/*
+      - name: Install wheel in clean venv + import + parse
+        shell: bash
+        run: |
+          python -m venv .venv-verify
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            PY=.venv-verify/Scripts/python
+          else
+            PY=.venv-verify/bin/python
+          fi
+          $PY -m pip install --find-links dist rhwp
+          $PY -c "import rhwp; print('version:', rhwp.version())"
+          $PY -c "import rhwp; doc = rhwp.parse('samples/aift.hwp'); assert doc.paragraph_count == 921; print('parse ok, paragraphs:', doc.paragraph_count)"
+      - name: Install extras + HwpLoader smoke
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            PY=.venv-verify/Scripts/python
+          else
+            PY=.venv-verify/bin/python
+          fi
+          $PY -m pip install --find-links dist "rhwp[langchain]"
+          $PY -c "from rhwp.integrations.langchain import HwpLoader; docs = HwpLoader('samples/aift.hwp').load(); assert len(docs) == 1; print('langchain ok')"
