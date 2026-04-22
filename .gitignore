@@ -87,5 +87,10 @@ rhwp-safari/dist/
 rhwp-safari/HWP Viewer/
 rhwp-safari/.DS_Store
 
+# rhwp-python 빌드 산출물 (PyO3/maturin)
+rhwp-python/dist/
+rhwp-python/python/rhwp/_rhwp*.so
+rhwp-python/python/rhwp/_rhwp*.pyd
+
 # mcp
 .serena
