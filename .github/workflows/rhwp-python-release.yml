@@ -1,0 +1,255 @@
+name: rhwp-python CI / TestPyPI
+
+# 트리거:
+#   - `python-v*` 태그 → 전체 파이프라인 (test → build → TestPyPI 업로드)
+#   - PR 중 rhwp-python 관련 변경 → test 계열만
+#   - workflow_dispatch → 수동 dry-run (tag 전 wheel 빌드 사전 검증)
+#
+# WARNING: TestPyPI 전용. 정식 배포 설정(환경/URL/repository-url)을 의도적으로 포함하지 않음.
+#   수행계획서 §3 원칙 4 — 정식 배포는 작업지시자 별도 승인 필수.
+
+on:
+  push:
+    tags: ["python-v*"]
+  pull_request:
+    paths:
+      - "rhwp-python/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "samples/**"
+      - ".github/workflows/rhwp-python-release.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} / py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.12"]
+    defaults:
+      run:
+        shell: bash
+        working-directory: rhwp-python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: develop
+          args: --release
+          working-directory: rhwp-python
+      - name: Install test dependencies
+        run: |
+          pip install pytest pytest-cov pyright \
+            langchain-core langchain-text-splitters
+      - name: Run pytest (not slow) with coverage
+        run: pytest tests/ -m "not slow" --cov=rhwp --cov-report=term-missing -v
+      - name: Run pyright (normal)
+        run: |
+          pyright python/ \
+            tests/test_smoke.py tests/test_parse.py tests/test_text_extraction.py \
+            tests/test_errors.py tests/test_svg_rendering.py tests/test_pdf_rendering.py \
+            tests/test_langchain_loader.py tests/conftest.py tests/type_check_samples.py
+      - name: Run pyright (intentional errors — expect 4)
+        run: |
+          set +e
+          pyright --outputjson tests/type_check_errors.py > pyright-errors.json
+          count=$(python -c "import json; print(json.load(open('pyright-errors.json'))['summary']['errorCount'])")
+          echo "intentional error count: $count"
+          if [ "$count" != "4" ]; then
+            echo "::error::expected 4 intentional errors, got $count"
+            exit 1
+          fi
+
+  test-slow:
+    name: Test slow (Linux / py3.12 — PDF)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: rhwp-python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: develop
+          args: --release
+          working-directory: rhwp-python
+      - name: Install test dependencies
+        run: pip install pytest langchain-core langchain-text-splitters
+      - name: Run pytest slow (PDF rendering)
+        run: pytest tests/ -m slow -v
+
+  test-core-only:
+    # ^ langchain-core 미설치 환경에서 test_langchain_loader.py 의
+    #   pytest.importorskip 자동 스킵이 실제로 작동하는지 검증
+    name: Test without extras (importorskip auto-skip)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: rhwp-python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: develop
+          args: --release
+          working-directory: rhwp-python
+      - name: Install test dependencies (no langchain extras — intentional)
+        run: pip install pytest
+      - name: Run pytest — langchain tests must auto-skip via importorskip
+        run: |
+          pytest tests/ -m "not slow" -v | tee pytest-output.txt
+          # ^ test_langchain_loader 전 29건이 skip 으로 집계되는지 확인
+          if ! grep -qE "29 skipped" pytest-output.txt; then
+            echo "::error::expected 29 langchain tests to skip via importorskip"
+            exit 1
+          fi
+
+  build-linux:
+    name: Build Linux (${{ matrix.target }})
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      # ^ manylinux Docker 컨테이너 내부 Python 사용 → setup-python 불필요
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: auto
+          command: build
+          args: --release --out dist
+          working-directory: rhwp-python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-linux-${{ matrix.target }}
+          path: rhwp-python/dist/*.whl
+
+  build-macos:
+    name: Build macOS (${{ matrix.target }})
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          command: build
+          args: --release --out dist
+          working-directory: rhwp-python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-macos-${{ matrix.target }}
+          path: rhwp-python/dist/*.whl
+
+  build-windows:
+    name: Build Windows
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          args: --release --out dist
+          working-directory: rhwp-python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-windows
+          path: rhwp-python/dist/*.whl
+
+  sdist:
+    name: Build sdist + verify install
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+          working-directory: rhwp-python
+      # ^ sdist 의 `path = ".."` 의존성이 self-contained 여야 TestPyPI 설치가 성공한다.
+      #   여기서 먼저 실패하면 TestPyPI 업로드 전에 잡힌다.
+      - name: Verify sdist installs in clean venv
+        shell: bash
+        run: |
+          python -m venv /tmp/sdist-verify
+          /tmp/sdist-verify/bin/pip install rhwp-python/dist/*.tar.gz
+          /tmp/sdist-verify/bin/python -c "import rhwp; print(rhwp.version())"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: rhwp-python/dist/*.tar.gz
+
+  # WARNING: TestPyPI 전용. 정식 배포 환경 선언 없음.
+  release-testpypi:
+    name: Publish to TestPyPI
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [test, test-slow, test-core-only, build-linux, build-macos, build-windows, sdist]
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/rhwp/
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish (OIDC Trusted Publisher)
+        uses: PyO3/maturin-action@v1
+        with:
+          command: upload
+          args: >-
+            --repository-url https://test.pypi.org/legacy/
+            --non-interactive
+            --skip-existing
+            dist/*

@@ -295,8 +295,8 @@ pyright python/ tests/
 
 | 경로 | 변경 | 참조 |
 |---|---|---|
-| `.github/workflows/release.yml` | `on.push.tags: "python-v*"`, `on.pull_request.paths: ["rhwp-python/**", ".github/workflows/release.yml"]`. Jobs: `test` (OS × Python 매트릭스), `build-linux` (x86_64, aarch64, manylinux auto), `build-macos` (x86_64, aarch64), `build-windows`, `sdist`, `release` (tag only, TestPyPI only). `working-directory: rhwp-python` 일관 적용. **`release` job의 publish target은 TestPyPI로 고정** | 가이드 §8.1 |
-| `.github/workflows/release.yml` `release` job | `environment: testpypi` + `maturin-action upload` 의 `--repository-url https://test.pypi.org/legacy/` 명시 | — |
+| `.github/workflows/rhwp-python-release.yml` | `on.push.tags: "python-v*"`, `on.pull_request.paths: ["rhwp-python/**", ".github/workflows/rhwp-python-release.yml"]`. Jobs: `test` (OS × Python 매트릭스), `build-linux` (x86_64, aarch64, manylinux auto), `build-macos` (x86_64, aarch64), `build-windows`, `sdist`, `release` (tag only, TestPyPI only). `working-directory: rhwp-python` 일관 적용. **`release` job의 publish target은 TestPyPI로 고정** | 가이드 §8.1 |
+| `.github/workflows/rhwp-python-release.yml` `release` job | `environment: testpypi` + `maturin-action upload` 의 `--repository-url https://test.pypi.org/legacy/` 명시 | — |
 | `rhwp-python/tests/samples/` | CI에서 실제 HWP/HWPX 파싱 테스트 가능하도록 소용량 fixture 포함 (Stage 2에서 준비된 것 그대로) | — |
 | `mydocs/working/task_m101_227_stage6.md` | CI 실행 로그 요약, TestPyPI 업로드 성공 스크린샷/링크, 클린 환경 설치 검증 기록 | — |
 
